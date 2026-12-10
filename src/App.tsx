@@ -10,6 +10,7 @@ import {
   Redo2,
   RotateCcw,
   Sparkles,
+  SquareDashedMousePointer,
   Undo2,
   Unlock,
   ZoomIn,
@@ -65,6 +66,7 @@ import { MobileStudioChrome, type MobileSheetId } from './components/MobileStudi
 import { WorkshopShelf } from './components/WorkshopShelf';
 import { CommandPalette } from './components/CommandPalette';
 import { ShortcutHelpModal } from './components/ShortcutHelpModal';
+import { REGION_FEEDBACK_COPY, RegionFeedback } from './components/RegionFeedback';
 import { StudioTour, TOUR_DONE_KEY } from './components/StudioTour';
 import { filterParamDefinitionsForCapabilities } from './components/studioPanelModel';
 import { useStudioExtras } from './components/studioI18nExtras';
@@ -453,6 +455,10 @@ export function App() {
   const miniStageCleanupRef = useRef<(() => void) | null>(null);
 
   const rendererRef = useRef<Live2DWebGLRenderer | null>(null);
+  const [regionFeedbackOpen, setRegionFeedbackOpen] = useState(false);
+  const closeRegionFeedback = useCallback(() => setRegionFeedbackOpen(false), []);
+  const regionFeedbackOpenRef = useRef(false);
+  const [regionFeedbackCount, setRegionFeedbackCount] = useState(0);
   const physicsRef = useLazyRef(() => new Live2DPhysicsEngine());
   const trackerRef = useLazyRef(() => new WebcamFaceTracker());
   const iphoneTrackerRef = useLazyRef(() => new IPhoneVtsTracker());
@@ -467,6 +473,11 @@ export function App() {
   const targetExprRef = useRef<Partial<ParamValues> | null>(null);
   const liveParamsRef = useLazyRef(createDefaultParams);
   const cursorTargetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  useEffect(() => {
+    regionFeedbackOpenRef.current = regionFeedbackOpen;
+    // Face front while annotating, so the box lines up with the parts' rest positions.
+    if (regionFeedbackOpen) cursorTargetRef.current = { x: 0, y: 0 };
+  }, [regionFeedbackOpen]);
   const cursorSmoothRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const isDraggingRef = useRef(false);
   const dragStartRef = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
@@ -896,6 +907,8 @@ export function App() {
   useEffect(() => {
     const onPointerMove = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return;
+      // While a feedback box is being drawn the model must hold still under it.
+      if (regionFeedbackOpenRef.current) return;
       const nx = (e.clientX / window.innerWidth) * 2 - 1;
       const ny = -((e.clientY / window.innerHeight) * 2 - 1);
       cursorTargetRef.current = {
@@ -2732,6 +2745,21 @@ export function App() {
           </div>
         )}
 
+        {!isObsMode && !petStatus.open && (
+          <RegionFeedback
+            active={regionFeedbackOpen && !chromeHidden}
+            onClose={closeRegionFeedback}
+            canvasRef={canvasRef}
+            manifest={manifest}
+            view={renderOptions}
+            getParams={() => liveParamsRef.current}
+            characterName={activeCopy.name}
+            locale={locale}
+            onToast={showToast}
+            onCountChange={setRegionFeedbackCount}
+          />
+        )}
+
         {petStatus.open && !isObsMode && (
           <div
             onMouseDown={(e) => e.stopPropagation()}
@@ -2925,6 +2953,30 @@ export function App() {
               aria-label={t.redo}
             >
               <Redo2 className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setRegionFeedbackOpen((v) => !v)}
+              aria-pressed={regionFeedbackOpen}
+              className="md3-interactive relative w-7 h-7 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+              style={
+                regionFeedbackOpen
+                  ? { background: 'var(--md-sys-color-primary)', color: 'var(--md-sys-color-on-primary)' }
+                  : undefined
+              }
+              title={REGION_FEEDBACK_COPY[locale].button}
+              aria-label={REGION_FEEDBACK_COPY[locale].button}
+            >
+              <SquareDashedMousePointer className="w-3.5 h-3.5" />
+              {regionFeedbackCount > 0 && (
+                <span
+                  className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full text-[9px] font-bold font-mono-num flex items-center justify-center"
+                  style={{ background: '#ff2d2d', color: '#fff' }}
+                >
+                  {regionFeedbackCount}
+                </span>
+              )}
             </button>
 
             <div className="w-px h-4 mx-0.5" style={{ background: 'var(--hig-separator)' }} />
