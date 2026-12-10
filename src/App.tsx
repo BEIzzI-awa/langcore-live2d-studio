@@ -228,6 +228,37 @@ function clonePartStates(
   return out;
 }
 
+const MIN_ZOOM = 0.55;
+const MAX_ZOOM = 2.6;
+
+// Pan lives in clip space while the model spans roughly +-zoom there, so the
+// reachable range has to grow with zoom or the edges (face, feet) can never be
+// dragged to the middle of the stage once zoomed in.
+function panLimitFor(zoom: number): number {
+  return Math.max(0.85, zoom);
+}
+
+function clampPan(value: number, zoom: number): number {
+  const limit = panLimitFor(zoom);
+  return Math.max(-limit, Math.min(limit, value));
+}
+
+function clampZoom(zoom: number): number {
+  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
+}
+
+// Zoom around the stage center: whatever sits in the middle stays there.
+function zoomView<T extends { zoom: number; panX: number; panY: number }>(prev: T, rawZoom: number): T {
+  const zoom = clampZoom(rawZoom);
+  const k = zoom / prev.zoom;
+  return {
+    ...prev,
+    zoom,
+    panX: clampPan(prev.panX * k, zoom),
+    panY: clampPan(prev.panY * k, zoom),
+  };
+}
+
 function parseInitialQuery() {
   if (typeof window === 'undefined') {
     return {
@@ -266,9 +297,9 @@ function parseInitialQuery() {
     charId,
     mode,
     source,
-    zoom: Number.isFinite(z) ? Math.max(0.55, Math.min(2.6, z)) : null,
-    panX: Number.isFinite(px) ? Math.max(-0.8, Math.min(0.8, px)) : null,
-    panY: Number.isFinite(py) ? Math.max(-0.8, Math.min(0.8, py)) : null,
+    zoom: Number.isFinite(z) ? clampZoom(z) : null,
+    panX: Number.isFinite(px) ? clampPan(px, Number.isFinite(z) ? clampZoom(z) : 1) : null,
+    panY: Number.isFinite(py) ? clampPan(py, Number.isFinite(z) ? clampZoom(z) : 1) : null,
     backgroundStyle,
   };
 }
@@ -2130,10 +2161,7 @@ export function App() {
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const factor = e.deltaY < 0 ? 1.07 : 0.93;
-      setRenderOptions((prev) => ({
-        ...prev,
-        zoom: Math.max(0.55, Math.min(2.6, prev.zoom * factor)),
-      }));
+      setRenderOptions((prev) => zoomView(prev, prev.zoom * factor));
     };
     stage.addEventListener('wheel', onWheel, { passive: false });
     return () => stage.removeEventListener('wheel', onWheel);
@@ -2157,8 +2185,8 @@ export function App() {
     const dy = -((e.clientY - dragStartRef.current.y) / window.innerHeight) * 2;
     setRenderOptions((prev) => ({
       ...prev,
-      panX: Math.max(-0.8, Math.min(0.8, dragStartRef.current.panX + dx)),
-      panY: Math.max(-0.8, Math.min(0.8, dragStartRef.current.panY + dy)),
+      panX: clampPan(dragStartRef.current.panX + dx, prev.zoom),
+      panY: clampPan(dragStartRef.current.panY + dy, prev.zoom),
     }));
   };
 
@@ -2228,8 +2256,8 @@ export function App() {
         const dy = -((touch.clientY - g.startY) / window.innerHeight) * 2;
         setRenderOptions((prev) => ({
           ...prev,
-          panX: Math.max(-0.85, Math.min(0.85, g.startPanX + dx)),
-          panY: Math.max(-0.85, Math.min(0.85, g.startPanY + dy)),
+          panX: clampPan(g.startPanX + dx, prev.zoom),
+          panY: clampPan(g.startPanY + dy, prev.zoom),
         }));
       }
     } else if (g.mode === 'pinch' && e.touches.length === 2) {
@@ -2237,14 +2265,15 @@ export function App() {
       const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
       const midX = (t0.clientX + t1.clientX) * 0.5;
       const midY = (t0.clientY + t1.clientY) * 0.5;
-      const nextZoom = Math.max(0.55, Math.min(2.6, g.startZoom * (dist / g.startDist)));
+      const nextZoom = clampZoom(g.startZoom * (dist / g.startDist));
+      const k = nextZoom / g.startZoom;
       const dx = ((midX - g.startX) / window.innerWidth) * 2;
       const dy = -((midY - g.startY) / window.innerHeight) * 2;
       setRenderOptions((prev) => ({
         ...prev,
         zoom: nextZoom,
-        panX: Math.max(-0.85, Math.min(0.85, g.startPanX + dx)),
-        panY: Math.max(-0.85, Math.min(0.85, g.startPanY + dy)),
+        panX: clampPan(g.startPanX * k + dx, nextZoom),
+        panY: clampPan(g.startPanY * k + dy, nextZoom),
       }));
     }
   };
@@ -2875,7 +2904,7 @@ export function App() {
             <button
               type="button"
               onClick={() =>
-                setRenderOptions((p) => ({ ...p, zoom: Math.max(0.55, p.zoom - 0.12) }))
+                setRenderOptions((p) => zoomView(p, p.zoom - 0.12))
               }
               className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
               title={t.zoomOut}
@@ -2890,7 +2919,7 @@ export function App() {
             <button
               type="button"
               onClick={() =>
-                setRenderOptions((p) => ({ ...p, zoom: Math.min(2.6, p.zoom + 0.12) }))
+                setRenderOptions((p) => zoomView(p, p.zoom + 0.12))
               }
               className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
               title={t.zoomIn}
