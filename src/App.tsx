@@ -229,7 +229,9 @@ function clonePartStates(
 }
 
 const MIN_ZOOM = 0.55;
-const MAX_ZOOM = 2.6;
+// No practical ceiling: 50x is only a guard against runaway wheel input and float precision loss.
+const MAX_ZOOM = 50;
+const ZOOM_BUTTON_STEP = 1.15;
 
 // Pan lives in clip space while the model spans roughly +-zoom there, so the
 // reachable range has to grow with zoom or the edges (face, feet) can never be
@@ -257,6 +259,30 @@ function zoomView<T extends { zoom: number; panX: number; panY: number }>(prev: 
     panX: clampPan(prev.panX * k, zoom),
     panY: clampPan(prev.panY * k, zoom),
   };
+}
+
+// Zoom around a point given in clip space (-1..1, y up): the model point under it stays under it.
+function zoomViewAt<T extends { zoom: number; panX: number; panY: number }>(
+  prev: T,
+  rawZoom: number,
+  focusX: number,
+  focusY: number
+): T {
+  const zoom = clampZoom(rawZoom);
+  const k = zoom / prev.zoom;
+  return {
+    ...prev,
+    zoom,
+    panX: clampPan(focusX - (focusX - prev.panX) * k, zoom),
+    panY: clampPan(focusY - (focusY - prev.panY) * k, zoom),
+  };
+}
+
+// Client pixels -> clip space of the stage canvas.
+function clientToClip(el: Element | null, clientX: number, clientY: number): [number, number] {
+  const r = el?.getBoundingClientRect();
+  if (!r || r.width <= 0 || r.height <= 0) return [0, 0];
+  return [((clientX - r.left) / r.width) * 2 - 1, -(((clientY - r.top) / r.height) * 2 - 1)];
 }
 
 function parseInitialQuery() {
@@ -2161,7 +2187,8 @@ export function App() {
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const factor = e.deltaY < 0 ? 1.07 : 0.93;
-      setRenderOptions((prev) => zoomView(prev, prev.zoom * factor));
+      const [fx, fy] = clientToClip(canvasRef.current ?? stage, e.clientX, e.clientY);
+      setRenderOptions((prev) => zoomViewAt(prev, prev.zoom * factor, fx, fy));
     };
     stage.addEventListener('wheel', onWheel, { passive: false });
     return () => stage.removeEventListener('wheel', onWheel);
@@ -2267,13 +2294,14 @@ export function App() {
       const midY = (t0.clientY + t1.clientY) * 0.5;
       const nextZoom = clampZoom(g.startZoom * (dist / g.startDist));
       const k = nextZoom / g.startZoom;
-      const dx = ((midX - g.startX) / window.innerWidth) * 2;
-      const dy = -((midY - g.startY) / window.innerHeight) * 2;
+      // Keep the model point that was under the fingers at gesture start under their midpoint now.
+      const [sx, sy] = clientToClip(canvasRef.current, g.startX, g.startY);
+      const [mx, my] = clientToClip(canvasRef.current, midX, midY);
       setRenderOptions((prev) => ({
         ...prev,
         zoom: nextZoom,
-        panX: clampPan(g.startPanX * k + dx, nextZoom),
-        panY: clampPan(g.startPanY * k + dy, nextZoom),
+        panX: clampPan(mx - (sx - g.startPanX) * k, nextZoom),
+        panY: clampPan(my - (sy - g.startPanY) * k, nextZoom),
       }));
     }
   };
@@ -2904,7 +2932,7 @@ export function App() {
             <button
               type="button"
               onClick={() =>
-                setRenderOptions((p) => zoomView(p, p.zoom - 0.12))
+                setRenderOptions((p) => zoomView(p, p.zoom / ZOOM_BUTTON_STEP))
               }
               className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
               title={t.zoomOut}
@@ -2919,7 +2947,7 @@ export function App() {
             <button
               type="button"
               onClick={() =>
-                setRenderOptions((p) => zoomView(p, p.zoom + 0.12))
+                setRenderOptions((p) => zoomView(p, p.zoom * ZOOM_BUTTON_STEP))
               }
               className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
               title={t.zoomIn}
