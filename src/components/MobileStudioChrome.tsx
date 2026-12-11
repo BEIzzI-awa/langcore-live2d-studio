@@ -20,6 +20,7 @@ import {
   Moon,
   RotateCcw,
   Shield,
+  Shirt,
   Sliders,
   SlidersHorizontal,
   Smile,
@@ -54,6 +55,7 @@ import {
 } from '../types/live2d';
 import type { CharacterPropSpec } from '../characters/types';
 import { resolvePropLabel } from '../characters/registry';
+import { countWornOutfitAccessories } from '../characters/outfitAccessories';
 import { CharacterSwitcher } from './CharacterSwitcher';
 import { useStudioExtras } from './studioI18nExtras';
 import { filterParamDefinitionsForCapabilities } from './studioPanelModel';
@@ -98,6 +100,8 @@ interface MobileStudioChromeProps {
   characterProps: readonly CharacterPropSpec[];
   onToggleProp: (propId: string) => void;
   onToggleAllProps: (visible: boolean) => void;
+  outfitAccessoryIds: readonly string[];
+  onToggleOutfitAccessories: () => void;
   activeSheet: MobileSheetId;
   onChangeSheet: (sheet: MobileSheetId) => void;
   trackingMode: TrackingMode;
@@ -196,6 +200,8 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   characterProps,
   onToggleProp,
   onToggleAllProps,
+  outfitAccessoryIds,
+  onToggleOutfitAccessories,
   activeSheet,
   onChangeSheet,
   trackingMode,
@@ -914,6 +920,36 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                     })}
                   </div>
                 </div>
+
+                {outfitAccessoryIds.length > 0 && (() => {
+                  const wornCount = countWornOutfitAccessories(outfitAccessoryIds, partStates);
+                  const anyWorn = wornCount > 0;
+                  return (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-[var(--md-sys-color-on-surface-variant)] truncate">
+                        {extras.outfitAccessoriesTitle} ({wornCount}/{outfitAccessoryIds.length})
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="outfit-accessories-toggle"
+                        aria-pressed={!anyWorn}
+                        onClick={onToggleOutfitAccessories}
+                        className="md3-interactive h-9 px-3.5 rounded-full text-[11.5px] font-semibold cursor-pointer flex items-center gap-1.5 shrink-0"
+                        style={{
+                          background: anyWorn
+                            ? 'var(--md-sys-color-primary-container)'
+                            : 'var(--md-sys-color-secondary-container)',
+                          color: anyWorn
+                            ? 'var(--md-sys-color-on-primary-container)'
+                            : 'var(--md-sys-color-on-secondary-container)',
+                        }}
+                      >
+                        <Shirt className="w-3.5 h-3.5" />
+                        <span>{anyWorn ? extras.outfitAccessoriesOff : extras.outfitAccessoriesOn}</span>
+                      </button>
+                    </div>
+                  );
+                })()}
 
                 {characterProps.length > 0 && (() => {
                   const activeCount = characterProps.filter((p) => partStates[p.id]?.visible).length;

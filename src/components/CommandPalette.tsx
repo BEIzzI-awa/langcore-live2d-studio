@@ -20,6 +20,7 @@ import {
   RotateCcw,
   Search,
   Shield,
+  Shirt,
   SlidersHorizontal,
   Smile,
   Sparkles,
@@ -39,6 +40,7 @@ import {
 } from '../types/live2d';
 import { CHARACTER_PACKS, resolvePackCopy, resolvePropLabel } from '../characters/registry';
 import type { CharacterPropSpec } from '../characters/types';
+import { countWornOutfitAccessories } from '../characters/outfitAccessories';
 import { useI18n } from '../i18n/translations';
 import { CUBISM_EXPORT_COPY } from '../export/cubismPrompt';
 import { useStudioExtras } from './studioI18nExtras';
@@ -68,6 +70,8 @@ interface CommandPaletteProps {
   partStates: Record<string, { visible: boolean; opacity: number }>;
   onToggleProp: (propId: string) => void;
   onToggleAllProps: (visible: boolean) => void;
+  outfitAccessoryIds: readonly string[];
+  onToggleOutfitAccessories: () => void;
   trackingMode: TrackingMode;
   onChangeMode: (mode: TrackingMode) => void;
   onStartPrivacyTracking: () => void;
@@ -153,6 +157,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
     partStates,
     onToggleProp,
     onToggleAllProps,
+    outfitAccessoryIds,
+    onToggleOutfitAccessories,
     trackingMode,
     onChangeMode,
     onStartPrivacyTracking,
@@ -302,6 +308,22 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
             run: () => onToggleProp(prop.id),
           });
         }
+      }
+
+      // 3C. Outfit accessories (one command takes them all off / puts them back)
+      if (outfitAccessoryIds.length > 0) {
+        const anyWorn = countWornOutfitAccessories(outfitAccessoryIds, partStates) > 0;
+        items.push({
+          id: 'action-outfit-accessories',
+          group: 'actions',
+          title: `${extras.outfitAccessoriesTitle}: ${anyWorn ? extras.outfitAccessoriesOff : extras.outfitAccessoriesOn}`,
+          keywords:
+            'outfit accessories take off remove detach strap ribbon pouch 配饰 饰品 拆下 拆掉 脱下 摘掉 戴回 飘带 腰包 衣服',
+          shortcut: 'A',
+          active: !anyWorn,
+          icon: <Shirt className="w-4 h-4" />,
+          run: onToggleOutfitAccessories,
+        });
       }
 
       // 4. Actions (Theme, Wireframe, Background, Snapshot, Reset, Inspector, Undo/Redo, Export)
@@ -590,6 +612,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
       onToggleHoloCard,
       onStartPrivacyTracking,
       onToggleAllProps,
+      onToggleOutfitAccessories,
+      outfitAccessoryIds,
       onToggleAudioLipSync,
       onToggleInspector,
       onToggleProp,

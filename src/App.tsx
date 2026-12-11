@@ -49,6 +49,7 @@ import {
   resolvePropLabel,
 } from './characters/registry';
 import { parseRigManifest } from './characters/parseRig';
+import { countWornOutfitAccessories, resolveOutfitAccessoryIds } from './characters/outfitAccessories';
 import {
   closeMiniStageWindow,
   isDocumentPipSupported,
@@ -670,6 +671,10 @@ export function App() {
   const activePack = useMemo(() => getCharacterPack(targetCharacterId), [targetCharacterId]);
   const activeCopy = useMemo(() => resolvePackCopy(activePack, locale), [activePack, locale]);
   const capabilities = manifest?.capabilities ?? EMPTY_CAPABILITIES;
+  const outfitAccessoryIds = useMemo(
+    () => (manifest ? resolveOutfitAccessoryIds(manifest, activePack.props.map((p) => p.id)) : []),
+    [activePack.props, manifest]
+  );
   const isInitialLoading = shownCharacterId === null && loadError === null;
   const isSwitchingCharacter = shownCharacterId !== null && targetCharacterId !== shownCharacterId;
   const effectiveTrackingSource = resolveEffectiveTrackingSource({
@@ -1732,6 +1737,32 @@ export function App() {
     },
     [activePack.props, extras.propsTitle, extras.toastPropsAllOff, extras.toastPropsAllOn, pushHistory, pushSharedControl, showToast]
   );
+
+  /** One tap takes every outfit accessory off; tapping again once all are off puts them back. */
+  const handleToggleOutfitAccessories = useCallback(() => {
+    if (outfitAccessoryIds.length === 0) return;
+    const visible = countWornOutfitAccessories(outfitAccessoryIds, partStatesRef.current) === 0;
+    pushHistory(extras.outfitAccessoriesTitle);
+    const visPatch: Record<string, boolean> = {};
+    for (const id of outfitAccessoryIds) visPatch[id] = visible;
+    setPartStates((prev) => {
+      const next = { ...prev };
+      for (const id of outfitAccessoryIds) {
+        next[id] = { ...(next[id] ?? { visible: true, opacity: 1 }), visible };
+      }
+      return next;
+    });
+    pushSharedControl({ partVisibility: visPatch });
+    showToast(visible ? extras.toastOutfitAccessoriesOn : extras.toastOutfitAccessoriesOff, { canUndo: true });
+  }, [
+    extras.outfitAccessoriesTitle,
+    extras.toastOutfitAccessoriesOff,
+    extras.toastOutfitAccessoriesOn,
+    outfitAccessoryIds,
+    pushHistory,
+    pushSharedControl,
+    showToast,
+  ]);
 
   const handleResetParts = useCallback(() => {
     if (!manifest) return;
@@ -3074,6 +3105,9 @@ export function App() {
       } else if (lower === 'h') {
         e.preventDefault();
         handleToggleChrome();
+      } else if (lower === 'a' && outfitAccessoryIds.length > 0) {
+        e.preventDefault();
+        handleToggleOutfitAccessories();
       } else if (e.key === '0') {
         e.preventDefault();
         handleResetView();
@@ -3098,9 +3132,11 @@ export function App() {
     handleSelectExpression,
     handleToggleChrome,
     handleToggleInspector,
+    handleToggleOutfitAccessories,
     handleToggleTheme,
     handleUndo,
     isObsMode,
+    outfitAccessoryIds.length,
     privacyConfirmOpen,
     shortcutsOpen,
     targetCharacterId,
@@ -3175,6 +3211,8 @@ export function App() {
                 partStates={partStates}
                 onToggleProp={handleToggleProp}
                 onToggleAllProps={handleToggleAllProps}
+                outfitAccessoryIds={outfitAccessoryIds}
+                onToggleOutfitAccessories={handleToggleOutfitAccessories}
                 trackingConfig={trackingConfig}
                 onChangeTrackingConfig={handleChangeTrackingConfig}
                 telemetry={telemetry}
@@ -3256,6 +3294,8 @@ export function App() {
           characterProps={activePack.props}
           onToggleProp={handleToggleProp}
           onToggleAllProps={handleToggleAllProps}
+          outfitAccessoryIds={outfitAccessoryIds}
+          onToggleOutfitAccessories={handleToggleOutfitAccessories}
           activeSheet={mobileSheet}
           onChangeSheet={setMobileSheet}
           trackingMode={trackingMode}
@@ -3783,6 +3823,8 @@ export function App() {
           partStates={partStates}
           onToggleProp={handleToggleProp}
           onToggleAllProps={handleToggleAllProps}
+          outfitAccessoryIds={outfitAccessoryIds}
+          onToggleOutfitAccessories={handleToggleOutfitAccessories}
           trackingMode={trackingMode}
           onChangeMode={handleChangeMode}
           onStartPrivacyTracking={handleStartPrivacyTracking}
