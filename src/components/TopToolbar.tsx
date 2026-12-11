@@ -14,6 +14,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Users,
   Video,
 } from 'lucide-react';
 import type { CharacterId, RenderOptions, TrackingMode } from '../types/live2d';
@@ -33,6 +34,7 @@ import {
   X_POST_URL,
 } from './BrandLinkWithGuide';
 import { CharacterSwitcher } from './CharacterSwitcher';
+import { STAGE_COPY } from '../stage/stageI18n';
 import { OptionMenu, type MusicChoice } from './OptionMenu';
 
 interface TopToolbarProps {
@@ -42,6 +44,9 @@ interface TopToolbarProps {
   showMeshWireframe: boolean;
   backgroundStyle: RenderOptions['backgroundStyle'];
   hasCustomBackground?: boolean;
+  castOpen?: boolean;
+  castCount?: number;
+  onToggleCast?: () => void;
   onUploadBackground: () => void;
   onChangeRenderOptions: (patch: Partial<RenderOptions>) => void;
   musicChoice: MusicChoice;
@@ -133,6 +138,9 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
     showMeshWireframe,
     backgroundStyle,
     hasCustomBackground = false,
+    castOpen = false,
+    castCount = 1,
+    onToggleCast,
     onUploadBackground,
     onChangeRenderOptions,
     musicChoice,
@@ -154,7 +162,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
     onReplayTour,
     onToggleChrome,
   }) => {
-    const { t, getBgLabel } = useI18n();
+    const { t, getBgLabel, locale } = useI18n();
+    const stageCopy = STAGE_COPY[locale];
     const backgroundItems = [
       ...BG_CYCLE.map((id) => ({
         id,
@@ -246,6 +255,30 @@ export const TopToolbar: React.FC<TopToolbarProps> = React.memo(
             highlighted={backgroundStyle === 'image'}
             items={backgroundItems}
           />
+
+          {onToggleCast && (
+            <button
+              type="button"
+              data-stage-cast-toggle=""
+              onClick={onToggleCast}
+              aria-pressed={castOpen}
+              className="md3-interactive flex items-center gap-1.5 h-8.5 px-2.5 rounded-full text-[12px] font-medium cursor-pointer"
+              style={{
+                background: castOpen || castCount > 1
+                  ? 'var(--md-sys-color-primary-container)'
+                  : 'var(--md-sys-color-surface-container)',
+                color: castOpen || castCount > 1
+                  ? 'var(--md-sys-color-on-primary-container)'
+                  : 'var(--md-sys-color-on-surface-variant)',
+                border: '1px solid var(--md-sys-color-outline-variant)',
+              }}
+              title={stageCopy.castTitle}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span className="hidden min-[1440px]:inline">{stageCopy.castButton}</span>
+              {castCount > 1 && <span className="tabular-nums">{castCount}</span>}
+            </button>
+          )}
 
           <OptionMenu
             ariaLabel={t.music}

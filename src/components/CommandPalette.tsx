@@ -25,6 +25,7 @@ import {
   Sun,
   Undo2,
   UserRound,
+  Users,
   Video,
   Wind,
   X,
@@ -41,6 +42,7 @@ import { useI18n } from '../i18n/translations';
 import { CUBISM_EXPORT_COPY } from '../export/cubismPrompt';
 import { useStudioExtras } from './studioI18nExtras';
 import type { MusicChoice } from './OptionMenu';
+import { STAGE_COPY } from '../stage/stageI18n';
 
 export interface CommandItem {
   id: string;
@@ -74,6 +76,7 @@ interface CommandPaletteProps {
   backgroundStyle: RenderOptions['backgroundStyle'];
   onChangeRenderOptions: (patch: Partial<RenderOptions>) => void;
   onUploadBackground: () => void;
+  onToggleCast?: () => void;
   musicChoice: MusicChoice;
   hasCustomMusic?: boolean;
   onChangeMusic: (choice: MusicChoice) => void;
@@ -156,6 +159,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
     backgroundStyle,
     onChangeRenderOptions,
     onUploadBackground,
+    onToggleCast,
     musicChoice,
     hasCustomMusic = false,
     onChangeMusic,
@@ -361,6 +365,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
           icon: <Layers className="w-4 h-4" />,
           run: () => onChangeRenderOptions({ backgroundStyle: 'chroma' }),
         },
+        ...(onToggleCast
+          ? [
+              {
+                id: 'action-stage-cast',
+                group: 'actions' as const,
+                title: STAGE_COPY[locale].castTitle,
+                keywords: 'cast multi character stage together duo 同台 多人 多角色 双人 合演 舞台 一起',
+                icon: <Users className="w-4 h-4" />,
+                run: onToggleCast,
+              },
+            ]
+          : []),
         {
           id: 'action-bg-upload',
           group: 'actions',
@@ -562,6 +578,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
       onUndo,
       partStates,
       backgroundStyle,
+      onToggleCast,
       showMeshWireframe,
       t,
       theme,

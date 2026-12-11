@@ -24,6 +24,7 @@ import {
   Smile,
   Sparkles,
   Sun,
+  Users,
   Video,
   VideoOff,
   Volume2,
@@ -58,6 +59,7 @@ import { filterParamDefinitionsForCapabilities } from './studioPanelModel';
 import { StudioSlider } from './StudioSlider';
 import { SpeechPanel, useSpeechDict } from './SpeechPanel';
 import { useI18n } from '../i18n/translations';
+import { STAGE_COPY } from '../stage/stageI18n';
 import { CUBISM_EXPORT_COPY } from '../export/cubismPrompt';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import {
@@ -102,6 +104,8 @@ interface MobileStudioChromeProps {
   gyroActive?: boolean;
   renderOptions: RenderOptions;
   onUploadBackground: () => void;
+  castCount?: number;
+  onToggleCast?: () => void;
   musicChoice: MusicChoice;
   hasCustomMusic?: boolean;
   onChangeMusic: (choice: MusicChoice) => void;
@@ -195,6 +199,8 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
   gyroActive = false,
   renderOptions,
   onUploadBackground,
+  castCount = 1,
+  onToggleCast,
   musicChoice,
   hasCustomMusic = false,
   onChangeMusic,
@@ -434,6 +440,29 @@ export const MobileStudioChrome: React.FC<MobileStudioChromeProps> = React.memo(
                   highlighted={renderOptions.backgroundStyle === 'image'}
                   items={backgroundItems}
                 />
+                {onToggleCast && (
+                  <button
+                    type="button"
+                    data-stage-cast-toggle=""
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onToggleCast();
+                    }}
+                    aria-label={STAGE_COPY[locale].castTitle}
+                    title={STAGE_COPY[locale].castTitle}
+                    className="md3-interactive w-8.5 h-8.5 rounded-full flex items-center justify-center cursor-pointer"
+                    style={{
+                      background: castCount > 1
+                        ? 'var(--md-sys-color-primary-container)'
+                        : 'var(--md-sys-color-surface-container)',
+                      color: castCount > 1
+                        ? 'var(--md-sys-color-on-primary-container)'
+                        : 'var(--md-sys-color-on-surface-variant)',
+                    }}
+                  >
+                    <Users className="w-4 h-4" />
+                  </button>
+                )}
                 <OptionMenu
                   compact
                   ariaLabel={t.music}

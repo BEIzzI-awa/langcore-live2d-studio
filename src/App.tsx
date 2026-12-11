@@ -78,6 +78,21 @@ import { useStudioExtras } from './components/studioI18nExtras';
 import { useI18n } from './i18n/translations';
 import { QQLogoIcon, QQ_GROUP_URL, useOnlineCount } from './components/BrandLinkWithGuide';
 import { useSafariBleed } from './hooks/useSafariBleed';
+import {
+  applyActorView,
+  applyLookShift,
+  createSoloCast,
+  decodeCast,
+  encodeCast,
+  loadStoredCast,
+  mirrorParams,
+  storeCast,
+  type StageCast,
+} from './stage/cast';
+import { GuestActorCanvas } from './stage/GuestActorCanvas';
+import type { GuestRuntimeRegistry } from './stage/guestRuntime';
+import { StageCastPanel } from './stage/StageCastPanel';
+import { STAGE_COPY } from './stage/stageI18n';
 import { PetBridgeSocket, fetchPetStatus, requestClosePet, requestOpenPet, requestPetCommand, UNAVAILABLE_PET_STATUS } from './bridge/petBridgeClient';
 import type { PetBridgeMessage, PetCommandAction, PetRuntimeStatus, PetSyncState } from './types/petBridge';
 
@@ -211,6 +226,8 @@ function getIsMobileViewport(): boolean {
 
 const DESKTOP_STAGE = { zoom: 0.88, panY: -0.06 };
 const MOBILE_STAGE = { zoom: 1.92, panY: 0.04 };
+/** Stage zoom a phone falls back to when a second character joins the stage. */
+const MOBILE_CAST_ZOOM = 1.05;
 
 function isLocalBridgeHost(): boolean {
   if (typeof window === 'undefined') return false;
@@ -303,6 +320,7 @@ function parseInitialQuery() {
       panX: null as number | null,
       panY: null as number | null,
       backgroundStyle: null as RenderOptions['backgroundStyle'] | null,
+      cast: null as StageCast | null,
     };
   }
   const sp = new URLSearchParams(window.location.search);
@@ -334,6 +352,7 @@ function parseInitialQuery() {
     panX: Number.isFinite(px) ? clampPan(px, Number.isFinite(z) ? clampZoom(z) : 1) : null,
     panY: Number.isFinite(py) ? clampPan(py, Number.isFinite(z) ? clampZoom(z) : 1) : null,
     backgroundStyle,
+    cast: decodeCast(sp.get('cast')),
   };
 }
 
@@ -461,6 +480,54 @@ export function App() {
   const miniStageCleanupRef = useRef<(() => void) | null>(null);
 
   const rendererRef = useRef<Live2DWebGLRenderer | null>(null);
+
+  // Stage cast: the main character plus guest characters sharing the stage (see src/stage/cast.ts).
+  // A cast in the URL wins (share links, OBS browser sources); OBS never reads local storage.
+  const [stageCast, setStageCast] = useState<StageCast>(
+    () =>
+      initialQueryRef.current.cast ??
+      (initialQueryRef.current.obsMode ? null : loadStoredCast()) ??
+      createSoloCast()
+  );
+  const stageCastRef = useRef(stageCast);
+  stageCastRef.current = stageCast;
+  const [castPanelOpen, setCastPanelOpen] = useState(false);
+  const guestRuntimesRef = useLazyRef<GuestRuntimeRegistry>(() => new Map());
+  const mainHeldParamsRef = useLazyRef(createDefaultParams);
+  const mainScratchParamsRef = useLazyRef(createDefaultParams);
+  const mainViewRef = useLazyRef<RenderOptions>(() => ({
+    showMeshWireframe: false,
+    showPivots: false,
+    showBounds: false,
+    backgroundStyle: 'studio',
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+  }));
+  const stageViewRef = useLazyRef<RenderOptions>(() => ({
+    showMeshWireframe: false,
+    showPivots: false,
+    showBounds: false,
+    backgroundStyle: 'studio',
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+  }));
+  useEffect(() => {
+    if (!isObsMode) storeCast(stageCast);
+  }, [isObsMode, stageCast]);
+  // Phones open on a face close-up; pull back once so a newly formed cast fits the frame.
+  const castGuestCount = stageCast.guests.length;
+  // A share link that states its own zoom keeps it.
+  const prevCastGuestCountRef = useRef(initialQueryRef.current.zoom !== null ? castGuestCount : 0);
+  useEffect(() => {
+    const prev = prevCastGuestCountRef.current;
+    prevCastGuestCountRef.current = castGuestCount;
+    if (prev !== 0 || castGuestCount === 0 || isObsMode || !getIsMobileViewport()) return;
+    setRenderOptions((opts) =>
+      opts.zoom > MOBILE_CAST_ZOOM ? { ...opts, zoom: MOBILE_CAST_ZOOM, panX: 0, panY: 0 } : opts
+    );
+  }, [castGuestCount, isObsMode]);
   const [regionFeedbackOpen, setRegionFeedbackOpen] = useState(false);
   const closeRegionFeedback = useCallback(() => setRegionFeedbackOpen(false), []);
   const regionFeedbackOpenRef = useRef(false);
@@ -1204,12 +1271,36 @@ export function App() {
         return;
       }
 
+      // Stage cast: `working` is the one live control frame. Linked actors follow it together;
+      // an unlinked actor replays the frame it last followed and keeps its own idle blink.
+      const cast = stageCastRef.current;
+      const castActive = cast.guests.length > 0;
+      const lookAtCursor = mode === 'cursor';
+      let mainInput = working;
+      let mainAutoBlink = allowAutoBlink;
+      if (castActive) {
+        if (cast.main.linked) {
+          const scratch = mainScratchParamsRef.current;
+          if (cast.main.mirror) mirrorParams(working, scratch);
+          else Object.assign(scratch, working);
+          if (lookAtCursor) {
+            const shift = cast.main.offsetX * renderOptionsRef.current.zoom;
+            applyLookShift(scratch, cast.main.mirror ? -shift : shift);
+          }
+          Object.assign(mainHeldParamsRef.current, scratch);
+          mainInput = scratch;
+        } else {
+          mainInput = mainHeldParamsRef.current;
+          mainAutoBlink = true;
+        }
+      }
+
       const finalParams = physicsRef.current.update(
         dt,
-        working,
+        mainInput,
         physicsConfigRef.current,
-        allowAutoBlink,
-        externalForce
+        mainAutoBlink,
+        castActive && !cast.main.linked ? undefined : externalForce
       );
       liveParamsRef.current = finalParams;
 
@@ -1234,6 +1325,29 @@ export function App() {
 
       if (miniStageOpenRef.current) {
         miniStageRenderRef.current?.(finalParams);
+      } else if (castActive) {
+        rendererRef.current?.render(
+          finalParams,
+          applyActorView(effectiveOpts, cast.main, mainViewRef.current)
+        );
+        // Guests never draw debug overlays; they share the stage zoom / pan.
+        const stageView = stageViewRef.current;
+        stageView.zoom = effectiveOpts.zoom;
+        stageView.panX = effectiveOpts.panX;
+        stageView.panY = effectiveOpts.panY;
+        for (let i = 0; i < cast.guests.length; i++) {
+          const guest = cast.guests[i];
+          guestRuntimesRef.current.get(guest.key)?.step(
+            dt,
+            working,
+            guest,
+            stageView,
+            physicsConfigRef.current,
+            allowAutoBlink,
+            externalForce,
+            lookAtCursor
+          );
+        }
       } else {
         rendererRef.current?.render(finalParams, effectiveOpts);
       }
@@ -1244,7 +1358,9 @@ export function App() {
       if (uiSyncAccum >= 0.066 || detectedChanged) {
         if (uiSyncAccum >= 0.066) {
           uiSyncAccum = 0;
-          setUiParams({ ...finalParams });
+          // While the main character holds its pose, the panel must keep showing the frame
+          // that is still being edited (it drives the linked guests).
+          setUiParams(castActive && !cast.main.linked ? { ...working } : { ...finalParams });
         }
         if (latestTelemetry) {
           lastDetectedState = latestTelemetry.faceDetected;
@@ -1261,7 +1377,7 @@ export function App() {
         // Ignore if PiP window was already torn down
       }
     };
-  }, [audioRef, drawLandmarksOverlay, gyroTrackerRef, iphoneTrackerRef, isObsMode, liveParamsRef, manualParamsRef, physicsRef, pipWindow, trackerRef, workingParamsRef]);
+  }, [audioRef, drawLandmarksOverlay, guestRuntimesRef, gyroTrackerRef, iphoneTrackerRef, isObsMode, liveParamsRef, mainHeldParamsRef, mainScratchParamsRef, mainViewRef, manualParamsRef, physicsRef, pipWindow, stageViewRef, trackerRef, workingParamsRef]);
 
   const clearCamera = useCallback(() => {
     cameraStartRef.current = null;
@@ -1979,6 +2095,7 @@ export function App() {
     if (renderOptions.backgroundStyle !== 'studio' && renderOptions.backgroundStyle !== 'image') {
       url.searchParams.set('bg', renderOptions.backgroundStyle);
     }
+    if (stageCast.guests.length > 0) url.searchParams.set('cast', encodeCast(stageCast));
     const shareUrl = url.toString();
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       void navigator.clipboard.writeText(shareUrl).then(
@@ -1994,6 +2111,7 @@ export function App() {
     renderOptions.panY,
     renderOptions.zoom,
     showToast,
+    stageCast,
     t.toastShareCopied,
     targetCharacterId,
     trackingMode,
@@ -2182,7 +2300,8 @@ export function App() {
 
   const handleSnapshot = useCallback(() => {
     const dataUrl = rendererRef.current?.captureSnapshot();
-    if (!dataUrl) return;
+    const mainCanvas = canvasRef.current;
+    if (!dataUrl || !mainCanvas) return;
     const filename = `${activePack.id}-live2d-${Date.now()}.png`;
     const download = (href: string) => {
       const a = document.createElement('a');
@@ -2191,41 +2310,57 @@ export function App() {
       a.click();
       showToast(t.toastSnapshotSaved);
     };
-    const backgroundUrl =
+    const backdropUrl =
       renderOptions.backgroundStyle === 'image' ? renderOptions.backgroundImageUrl : null;
-    if (!backgroundUrl) {
+    const guests = stageCast.guests;
+    if (!backdropUrl && guests.length === 0) {
       download(dataUrl);
       return;
     }
-    const backdrop = new Image();
-    backdrop.onload = () => {
-      const character = new Image();
-      character.onload = () => {
-        const out = document.createElement('canvas');
-        out.width = character.width;
-        out.height = character.height;
-        const ctx = out.getContext('2d');
-        if (!ctx || backdrop.width === 0 || backdrop.height === 0) {
-          download(dataUrl);
-          return;
-        }
+    // Every actor canvas covers the whole stage at the same pixel size, so they stack 1:1.
+    const compose = (backdrop: HTMLImageElement | null) => {
+      const out = document.createElement('canvas');
+      out.width = mainCanvas.width;
+      out.height = mainCanvas.height;
+      const ctx = out.getContext('2d');
+      if (!ctx) {
+        download(dataUrl);
+        return;
+      }
+      if (backdrop && backdrop.width > 0 && backdrop.height > 0) {
         const scale = Math.max(out.width / backdrop.width, out.height / backdrop.height);
         const w = backdrop.width * scale;
         const h = backdrop.height * scale;
         ctx.drawImage(backdrop, (out.width - w) / 2, (out.height - h) / 2, w, h);
-        ctx.drawImage(character, 0, 0);
-        download(out.toDataURL('image/png'));
+      }
+      const drawGuests = (front: boolean) => {
+        for (const guest of guests) {
+          if (guest.front !== front) continue;
+          const el = stageRef.current?.querySelector<HTMLCanvasElement>(
+            `canvas[data-stage-guest="${guest.key}"]`
+          );
+          if (el && el.width > 0 && el.height > 0) ctx.drawImage(el, 0, 0, out.width, out.height);
+        }
       };
-      character.onerror = () => download(dataUrl);
-      character.src = dataUrl;
+      drawGuests(false);
+      ctx.drawImage(mainCanvas, 0, 0);
+      drawGuests(true);
+      download(out.toDataURL('image/png'));
     };
-    backdrop.onerror = () => download(dataUrl);
-    backdrop.src = backgroundUrl;
+    if (!backdropUrl) {
+      compose(null);
+      return;
+    }
+    const backdrop = new Image();
+    backdrop.onload = () => compose(backdrop);
+    backdrop.onerror = () => compose(null);
+    backdrop.src = backdropUrl;
   }, [
     activePack.id,
     renderOptions.backgroundImageUrl,
     renderOptions.backgroundStyle,
     showToast,
+    stageCast.guests,
     t.toastSnapshotSaved,
   ]);
 
@@ -2546,6 +2681,26 @@ export function App() {
     }
   };
 
+  const stageCopy = STAGE_COPY[locale];
+  const handleChangeCast = useCallback((updater: (prev: StageCast) => StageCast) => {
+    setStageCast(updater);
+  }, []);
+  const handleToggleCastPanel = useCallback(() => setCastPanelOpen((v) => !v), []);
+  const handleCloseCastPanel = useCallback(() => setCastPanelOpen(false), []);
+  const handleGuestLoadError = useCallback(
+    (message: string) => showToast(stageCopy.guestLoadFailed.replace('{msg}', message)),
+    [showToast, stageCopy.guestLoadFailed]
+  );
+  // Overlays that map screen points onto the main model (region feedback) need the main
+  // actor's own view, not the stage-level zoom / pan.
+  const mainActorView = useMemo<RenderOptions>(
+    () =>
+      stageCast.guests.length === 0
+        ? renderOptions
+        : applyActorView(renderOptions, stageCast.main, { ...renderOptions }),
+    [renderOptions, stageCast.guests.length, stageCast.main]
+  );
+
   const customBackgroundUrl =
     renderOptions.backgroundStyle === 'image' ? renderOptions.backgroundImageUrl : null;
 
@@ -2714,6 +2869,9 @@ export function App() {
             showMeshWireframe={renderOptions.showMeshWireframe}
             backgroundStyle={renderOptions.backgroundStyle}
             hasCustomBackground={Boolean(renderOptions.backgroundImageUrl)}
+            castOpen={castPanelOpen}
+            castCount={stageCast.guests.length + 1}
+            onToggleCast={handleToggleCastPanel}
             onUploadBackground={handlePickBackground}
             onChangeRenderOptions={handleChangeRenderOptions}
             musicChoice={musicChoice}
@@ -2830,6 +2988,8 @@ export function App() {
           gyroActive={gyroActive}
           renderOptions={renderOptions}
           onUploadBackground={handlePickBackground}
+          castCount={stageCast.guests.length + 1}
+          onToggleCast={handleToggleCastPanel}
           onChangeRenderOptions={handleChangeRenderOptions}
           musicChoice={musicChoice}
           hasCustomMusic={Boolean(customMusicUrl)}
@@ -2887,6 +3047,15 @@ export function App() {
         onTouchEnd={handleStageTouchEnd}
         onTouchCancel={handleStageTouchEnd}
       >
+        {stageCast.guests.map((guest) => (
+          <GuestActorCanvas
+            key={guest.key}
+            actor={guest}
+            registry={guestRuntimesRef.current}
+            hidden={petStatus.open || miniStageOpen}
+            onError={handleGuestLoadError}
+          />
+        ))}
         <canvas
           ref={canvasRef}
           className={`w-full h-full block relative z-10 stage-canvas-transition ${
@@ -2977,7 +3146,7 @@ export function App() {
             onClose={closeRegionFeedback}
             canvasRef={canvasRef}
             manifest={manifest}
-            view={renderOptions}
+            view={mainActorView}
             getParams={() => liveParamsRef.current}
             characterName={activeCopy.name}
             locale={locale}
@@ -3260,6 +3429,17 @@ export function App() {
         )}
       </main>
 
+      {!isObsMode && !chromeHidden && !petStatus.open && (
+        <StageCastPanel
+          open={castPanelOpen}
+          onClose={handleCloseCastPanel}
+          cast={stageCast}
+          mainCharacterId={targetCharacterId}
+          onChangeCast={handleChangeCast}
+          isMobile={isMobile}
+        />
+      )}
+
       <input
         ref={backgroundFileRef}
         type="file"
@@ -3308,6 +3488,7 @@ export function App() {
           backgroundStyle={renderOptions.backgroundStyle}
           onChangeRenderOptions={handleChangeRenderOptions}
           onUploadBackground={handlePickBackground}
+          onToggleCast={handleToggleCastPanel}
           musicChoice={musicChoice}
           hasCustomMusic={Boolean(customMusicUrl)}
           onChangeMusic={handleChangeMusic}
