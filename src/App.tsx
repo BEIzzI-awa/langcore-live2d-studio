@@ -10,6 +10,7 @@ import {
   Redo2,
   RotateCcw,
   Sparkles,
+  SquareDashedMousePointer,
   Undo2,
   Unlock,
   ZoomIn,
@@ -25,6 +26,7 @@ import {
   type ParamId,
   type ParamValues,
   type PhysicsConfig,
+  type PhysicsExternalForce,
   type RenderOptions,
   type RigCapabilities,
   type RigManifest,
@@ -54,6 +56,7 @@ import {
 import { Live2DPhysicsEngine } from './engine/physics';
 import { Live2DWebGLRenderer } from './engine/webglRenderer';
 import { AudioLipSyncAnalyzer, WebcamFaceTracker } from './engine/faceTracker';
+import { DeviceGyroTracker } from './engine/gyroTracker';
 import { IPhoneVtsTracker } from './engine/iphoneTracker';
 import { getSpeechEngine, type MouthShape } from './engine/speech';
 import { DesktopModeCapsule, TopToolbar } from './components/TopToolbar';
@@ -67,6 +70,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { CubismExportDialog, type CubismExportSummary } from './components/CubismExportDialog';
 import { CUBISM_EXPORT_COPY } from './export/cubismPrompt';
 import { ShortcutHelpModal } from './components/ShortcutHelpModal';
+import { REGION_FEEDBACK_COPY, RegionFeedback } from './components/RegionFeedback';
 import { StudioTour, TOUR_DONE_KEY } from './components/StudioTour';
 import { filterParamDefinitionsForCapabilities } from './components/studioPanelModel';
 import { useStudioExtras } from './components/studioI18nExtras';
@@ -230,6 +234,63 @@ function clonePartStates(
   return out;
 }
 
+const MIN_ZOOM = 0.55;
+// No practical ceiling: 50x is only a guard against runaway wheel input and float precision loss.
+const MAX_ZOOM = 50;
+const ZOOM_BUTTON_STEP = 1.15;
+
+// Pan lives in clip space while the model spans roughly +-zoom there, so the
+// reachable range has to grow with zoom or the edges (face, feet) can never be
+// dragged to the middle of the stage once zoomed in.
+function panLimitFor(zoom: number): number {
+  return Math.max(0.85, zoom);
+}
+
+function clampPan(value: number, zoom: number): number {
+  const limit = panLimitFor(zoom);
+  return Math.max(-limit, Math.min(limit, value));
+}
+
+function clampZoom(zoom: number): number {
+  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
+}
+
+// Zoom around the stage center: whatever sits in the middle stays there.
+function zoomView<T extends { zoom: number; panX: number; panY: number }>(prev: T, rawZoom: number): T {
+  const zoom = clampZoom(rawZoom);
+  const k = zoom / prev.zoom;
+  return {
+    ...prev,
+    zoom,
+    panX: clampPan(prev.panX * k, zoom),
+    panY: clampPan(prev.panY * k, zoom),
+  };
+}
+
+// Zoom around a point given in clip space (-1..1, y up): the model point under it stays under it.
+function zoomViewAt<T extends { zoom: number; panX: number; panY: number }>(
+  prev: T,
+  rawZoom: number,
+  focusX: number,
+  focusY: number
+): T {
+  const zoom = clampZoom(rawZoom);
+  const k = zoom / prev.zoom;
+  return {
+    ...prev,
+    zoom,
+    panX: clampPan(focusX - (focusX - prev.panX) * k, zoom),
+    panY: clampPan(focusY - (focusY - prev.panY) * k, zoom),
+  };
+}
+
+// Client pixels -> clip space of the stage canvas.
+function clientToClip(el: Element | null, clientX: number, clientY: number): [number, number] {
+  const r = el?.getBoundingClientRect();
+  if (!r || r.width <= 0 || r.height <= 0) return [0, 0];
+  return [((clientX - r.left) / r.width) * 2 - 1, -(((clientY - r.top) / r.height) * 2 - 1)];
+}
+
 function parseInitialQuery() {
   if (typeof window === 'undefined') {
     return {
@@ -268,9 +329,9 @@ function parseInitialQuery() {
     charId,
     mode,
     source,
-    zoom: Number.isFinite(z) ? Math.max(0.55, Math.min(2.6, z)) : null,
-    panX: Number.isFinite(px) ? Math.max(-0.8, Math.min(0.8, px)) : null,
-    panY: Number.isFinite(py) ? Math.max(-0.8, Math.min(0.8, py)) : null,
+    zoom: Number.isFinite(z) ? clampZoom(z) : null,
+    panX: Number.isFinite(px) ? clampPan(px, Number.isFinite(z) ? clampZoom(z) : 1) : null,
+    panY: Number.isFinite(py) ? clampPan(py, Number.isFinite(z) ? clampZoom(z) : 1) : null,
     backgroundStyle,
   };
 }
@@ -373,6 +434,7 @@ export function App() {
   const [partStates, setPartStates] = useState<Record<string, { visible: boolean; opacity: number }>>({});
   const [uiParams, setUiParams] = useState<ParamValues>(() => createDefaultParams());
   const [cameraStarting, setCameraStarting] = useState(false);
+  const [gyroActive, setGyroActive] = useState(false);
   const [audioActive, setAudioActive] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [historyMeta, setHistoryMeta] = useState({ canUndo: false, canRedo: false });
@@ -398,8 +460,14 @@ export function App() {
   const miniStageCleanupRef = useRef<(() => void) | null>(null);
 
   const rendererRef = useRef<Live2DWebGLRenderer | null>(null);
+  const [regionFeedbackOpen, setRegionFeedbackOpen] = useState(false);
+  const closeRegionFeedback = useCallback(() => setRegionFeedbackOpen(false), []);
+  const regionFeedbackOpenRef = useRef(false);
+  const [regionFeedbackCount, setRegionFeedbackCount] = useState(0);
   const physicsRef = useLazyRef(() => new Live2DPhysicsEngine());
   const trackerRef = useLazyRef(() => new WebcamFaceTracker());
+  const gyroTrackerRef = useLazyRef(() => new DeviceGyroTracker());
+  const gyroStartSeqRef = useRef(0);
   const iphoneTrackerRef = useLazyRef(() => new IPhoneVtsTracker());
   const syncedControlRef = useRef<SharedStudioControl | null>(null);
   const lastAppliedCalibrateSeqRef = useRef<number>(0);
@@ -412,6 +480,11 @@ export function App() {
   const targetExprRef = useRef<Partial<ParamValues> | null>(null);
   const liveParamsRef = useLazyRef(createDefaultParams);
   const cursorTargetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  useEffect(() => {
+    regionFeedbackOpenRef.current = regionFeedbackOpen;
+    // Face front while annotating, so the box lines up with the parts' rest positions.
+    if (regionFeedbackOpen) cursorTargetRef.current = { x: 0, y: 0 };
+  }, [regionFeedbackOpen]);
   const cursorSmoothRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const isDraggingRef = useRef(false);
   const dragStartRef = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
@@ -775,10 +848,11 @@ export function App() {
       rendererRef.current = null;
       cameraStartRef.current = null;
       trackerRef.current.stop();
+      gyroTrackerRef.current.stop();
       audioRef.current.stop();
       speechEngine.stop();
     };
-  }, [audioRef, trackerRef]);
+  }, [audioRef, gyroTrackerRef, trackerRef]);
 
   // Load or hot-swap active Live2D character rig
   useEffect(() => {
@@ -841,6 +915,8 @@ export function App() {
   useEffect(() => {
     const onPointerMove = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return;
+      // While a feedback box is being drawn the model must hold still under it.
+      if (regionFeedbackOpenRef.current) return;
       const nx = (e.clientX / window.innerWidth) * 2 - 1;
       const ny = -((e.clientY / window.innerHeight) * 2 - 1);
       cursorTargetRef.current = {
@@ -1005,6 +1081,7 @@ export function App() {
       const working = workingParamsRef.current;
       Object.assign(working, manualParamsRef.current);
       let allowAutoBlink = true;
+      let externalForce: PhysicsExternalForce | undefined;
 
       if (mode === 'cursor') {
         const cAlpha = 1 - Math.exp(-8.5 * dt);
@@ -1023,6 +1100,13 @@ export function App() {
         working.ParamEyeBallY = cy * 0.75;
         working.ParamArmL = -cx * 0.14 + cy * 0.08;
         working.ParamArmR = cx * 0.14 + cy * 0.08;
+      } else if (mode === 'gyro' && gyroTrackerRef.current.isRunning()) {
+        const gyroSample = gyroTrackerRef.current.step(
+          dt,
+          trackingConfigRef.current.headSensitivity
+        );
+        Object.assign(working, gyroSample.params);
+        externalForce = gyroSample.externalForce;
       } else if (mode === 'demo') {
         const tSec = now / 1000;
         working.ParamAngleX = Math.sin(tSec * 0.92) * 16 + Math.sin(tSec * 0.37) * 4;
@@ -1115,7 +1199,8 @@ export function App() {
         dt,
         working,
         physicsConfigRef.current,
-        allowAutoBlink
+        allowAutoBlink,
+        externalForce
       );
       liveParamsRef.current = finalParams;
 
@@ -1167,7 +1252,7 @@ export function App() {
         // Ignore if PiP window was already torn down
       }
     };
-  }, [audioRef, drawLandmarksOverlay, iphoneTrackerRef, isObsMode, liveParamsRef, manualParamsRef, physicsRef, pipWindow, trackerRef, workingParamsRef]);
+  }, [audioRef, drawLandmarksOverlay, gyroTrackerRef, iphoneTrackerRef, isObsMode, liveParamsRef, manualParamsRef, physicsRef, pipWindow, trackerRef, workingParamsRef]);
 
   const clearCamera = useCallback(() => {
     cameraStartRef.current = null;
@@ -1402,17 +1487,81 @@ export function App() {
     [clearCamera, trackerRef]
   );
 
+  const stopGyro = useCallback(
+    (showNotice = false) => {
+      gyroStartSeqRef.current += 1;
+      const wasRunning = gyroTrackerRef.current.isRunning();
+      gyroTrackerRef.current.stop();
+      setGyroActive(false);
+      if (showNotice && wasRunning) {
+        showToast(t.toastGyroOff);
+      }
+    },
+    [gyroTrackerRef, showToast, t.toastGyroOff]
+  );
+
   const handleChangeMode = useCallback(
     (mode: TrackingMode) => {
       if (petOpenRef.current) {
-        setTrackingMode(mode);
-        if (mode === 'webcam' && !petStatusRef.current.webcamActive) {
+        const nextMode = mode === 'gyro' ? 'cursor' : mode;
+        setTrackingMode(nextMode);
+        if (nextMode === 'webcam' && !petStatusRef.current.webcamActive) {
           petSocketRef.current?.send({ type: 'tracking:command', action: 'start-webcam' });
-        } else if (mode !== 'webcam' && petStatusRef.current.webcamActive) {
+        } else if (nextMode !== 'webcam' && petStatusRef.current.webcamActive) {
           petSocketRef.current?.send({ type: 'tracking:command', action: 'stop-webcam' });
         }
         return;
       }
+
+      if (mode === 'gyro') {
+        if (trackingModeRef.current === 'gyro' && gyroTrackerRef.current.isRunning()) {
+          gyroTrackerRef.current.calibrateNeutral();
+          showToast(t.toastGyroCalibrated);
+          return;
+        }
+        if (trackerRef.current.isRunning() || cameraStartRef.current) {
+          clearCamera();
+          setTelemetry(IDLE_TELEMETRY);
+        }
+        const seq = ++gyroStartSeqRef.current;
+        void gyroTrackerRef.current
+          .start({
+            onUnavailable: () => {
+              if (gyroStartSeqRef.current !== seq) return;
+              setGyroActive(false);
+              if (trackingModeRef.current === 'gyro') {
+                setTrackingMode('cursor');
+              }
+              showToast(t.toastGyroUnsupported);
+            },
+          })
+          .then((res) => {
+            if (gyroStartSeqRef.current !== seq) {
+              if (res.ok) gyroTrackerRef.current.stop();
+              return;
+            }
+            if (!res.ok) {
+              setGyroActive(false);
+              if (res.reason === 'insecure_context') {
+                showToast(t.toastGyroHttpsRequired);
+              } else if (res.reason === 'denied') {
+                showToast(t.toastGyroDenied);
+              } else {
+                showToast(t.toastGyroUnsupported);
+              }
+              return;
+            }
+            setGyroActive(true);
+            setTrackingMode('gyro');
+            showToast(t.toastGyroOn);
+          });
+        return;
+      }
+
+      if (gyroTrackerRef.current.isRunning() || trackingModeRef.current === 'gyro') {
+        stopGyro(false);
+      }
+
       if (mode !== 'webcam' && (trackerRef.current.isRunning() || cameraStartRef.current)) {
         stopWebcam(mode);
         return;
@@ -1425,7 +1574,20 @@ export function App() {
         void startWebcam();
       }
     },
-    [startWebcam, stopWebcam, trackerRef]
+    [
+      clearCamera,
+      gyroTrackerRef,
+      showToast,
+      startWebcam,
+      stopGyro,
+      stopWebcam,
+      t.toastGyroCalibrated,
+      t.toastGyroDenied,
+      t.toastGyroHttpsRequired,
+      t.toastGyroOn,
+      t.toastGyroUnsupported,
+      trackerRef,
+    ]
   );
 
   const handleStartPrivacyTracking = useCallback(() => {
@@ -1479,7 +1641,9 @@ export function App() {
       });
     }
     if (
-      (trackingModeRef.current === 'cursor' || trackingModeRef.current === 'demo') &&
+      (trackingModeRef.current === 'cursor' ||
+        trackingModeRef.current === 'gyro' ||
+        trackingModeRef.current === 'demo') &&
       (id.startsWith('ParamAngle') ||
         id.startsWith('ParamBody') ||
         id.startsWith('ParamEyeBall') ||
@@ -1537,7 +1701,11 @@ export function App() {
       panX: 0,
       panY: isMobileRef.current ? MOBILE_STAGE.panY : DESKTOP_STAGE.panY,
     }));
-  }, []);
+    if (trackingModeRef.current === 'gyro' && gyroTrackerRef.current.isRunning()) {
+      gyroTrackerRef.current.calibrateNeutral();
+      showToast(t.toastGyroCalibrated);
+    }
+  }, [gyroTrackerRef, showToast, t.toastGyroCalibrated]);
 
   const handleToggleAudioLipSync = useCallback(async () => {
     if (petOpenRef.current) {
@@ -1570,10 +1738,11 @@ export function App() {
       return;
     }
     trackerRef.current.calibrateNeutral();
+    gyroTrackerRef.current.calibrateNeutral();
     iphoneTrackerRef.current.calibrateNeutral();
     pushSharedControl({ calibrateSeq: Date.now() });
     showToast(t.toastCalibrated);
-  }, [iphoneTrackerRef, pushSharedControl, showToast, t.toastCalibrated, trackerRef]);
+  }, [gyroTrackerRef, iphoneTrackerRef, pushSharedControl, showToast, t.toastCalibrated, trackerRef]);
 
   const handleTogglePet = useCallback(async () => {
     if (petBusy || !petStatusRef.current.available) return;
@@ -1589,6 +1758,9 @@ export function App() {
         const hadAudio = audioActiveRef.current;
         if (hadWebcam) {
           clearCamera();
+        }
+        if (gyroTrackerRef.current.isRunning()) {
+          stopGyro(false);
         }
         if (hadAudio) {
           audioRef.current.stop();
@@ -1624,6 +1796,8 @@ export function App() {
     t.toastPetElectronMissing,
     t.toastPetFailed,
     t.toastPetOpened,
+    gyroTrackerRef,
+    stopGyro,
     trackerRef,
   ]);
 
@@ -2168,10 +2342,8 @@ export function App() {
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const factor = e.deltaY < 0 ? 1.07 : 0.93;
-      setRenderOptions((prev) => ({
-        ...prev,
-        zoom: Math.max(0.55, Math.min(2.6, prev.zoom * factor)),
-      }));
+      const [fx, fy] = clientToClip(canvasRef.current ?? stage, e.clientX, e.clientY);
+      setRenderOptions((prev) => zoomViewAt(prev, prev.zoom * factor, fx, fy));
     };
     stage.addEventListener('wheel', onWheel, { passive: false });
     return () => stage.removeEventListener('wheel', onWheel);
@@ -2195,8 +2367,8 @@ export function App() {
     const dy = -((e.clientY - dragStartRef.current.y) / window.innerHeight) * 2;
     setRenderOptions((prev) => ({
       ...prev,
-      panX: Math.max(-0.8, Math.min(0.8, dragStartRef.current.panX + dx)),
-      panY: Math.max(-0.8, Math.min(0.8, dragStartRef.current.panY + dy)),
+      panX: clampPan(dragStartRef.current.panX + dx, prev.zoom),
+      panY: clampPan(dragStartRef.current.panY + dy, prev.zoom),
     }));
   };
 
@@ -2266,8 +2438,8 @@ export function App() {
         const dy = -((touch.clientY - g.startY) / window.innerHeight) * 2;
         setRenderOptions((prev) => ({
           ...prev,
-          panX: Math.max(-0.85, Math.min(0.85, g.startPanX + dx)),
-          panY: Math.max(-0.85, Math.min(0.85, g.startPanY + dy)),
+          panX: clampPan(g.startPanX + dx, prev.zoom),
+          panY: clampPan(g.startPanY + dy, prev.zoom),
         }));
       }
     } else if (g.mode === 'pinch' && e.touches.length === 2) {
@@ -2275,14 +2447,16 @@ export function App() {
       const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
       const midX = (t0.clientX + t1.clientX) * 0.5;
       const midY = (t0.clientY + t1.clientY) * 0.5;
-      const nextZoom = Math.max(0.55, Math.min(2.6, g.startZoom * (dist / g.startDist)));
-      const dx = ((midX - g.startX) / window.innerWidth) * 2;
-      const dy = -((midY - g.startY) / window.innerHeight) * 2;
+      const nextZoom = clampZoom(g.startZoom * (dist / g.startDist));
+      const k = nextZoom / g.startZoom;
+      // Keep the model point that was under the fingers at gesture start under their midpoint now.
+      const [sx, sy] = clientToClip(canvasRef.current, g.startX, g.startY);
+      const [mx, my] = clientToClip(canvasRef.current, midX, midY);
       setRenderOptions((prev) => ({
         ...prev,
         zoom: nextZoom,
-        panX: Math.max(-0.85, Math.min(0.85, g.startPanX + dx)),
-        panY: Math.max(-0.85, Math.min(0.85, g.startPanY + dy)),
+        panX: clampPan(mx - (sx - g.startPanX) * k, nextZoom),
+        panY: clampPan(my - (sy - g.startPanY) * k, nextZoom),
       }));
     }
   };
@@ -2574,6 +2748,7 @@ export function App() {
           onChangeSheet={setMobileSheet}
           trackingMode={trackingMode}
           onChangeMode={handleChangeMode}
+          gyroActive={gyroActive}
           renderOptions={renderOptions}
           onUploadBackground={handlePickBackground}
           onChangeRenderOptions={handleChangeRenderOptions}
@@ -2715,6 +2890,21 @@ export function App() {
               </button>
             </div>
           </div>
+        )}
+
+        {!isObsMode && !petStatus.open && (
+          <RegionFeedback
+            active={regionFeedbackOpen && !chromeHidden}
+            onClose={closeRegionFeedback}
+            canvasRef={canvasRef}
+            manifest={manifest}
+            view={renderOptions}
+            getParams={() => liveParamsRef.current}
+            characterName={activeCopy.name}
+            locale={locale}
+            onToast={showToast}
+            onCountChange={setRegionFeedbackCount}
+          />
         )}
 
         {petStatus.open && !isObsMode && (
@@ -2888,6 +3078,7 @@ export function App() {
             trackingMode={trackingMode}
             onChangeMode={handleChangeMode}
             faceDetected={telemetry.faceDetected}
+            gyroActive={gyroActive}
           />
           <div className="h-10 px-2 rounded-full hig-material flex items-center gap-1">
             <button
@@ -2912,12 +3103,36 @@ export function App() {
               <Redo2 className="w-3.5 h-3.5" />
             </button>
 
+            <button
+              type="button"
+              onClick={() => setRegionFeedbackOpen((v) => !v)}
+              aria-pressed={regionFeedbackOpen}
+              className="md3-interactive relative w-7 h-7 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+              style={
+                regionFeedbackOpen
+                  ? { background: 'var(--md-sys-color-primary)', color: 'var(--md-sys-color-on-primary)' }
+                  : undefined
+              }
+              title={REGION_FEEDBACK_COPY[locale].button}
+              aria-label={REGION_FEEDBACK_COPY[locale].button}
+            >
+              <SquareDashedMousePointer className="w-3.5 h-3.5" />
+              {regionFeedbackCount > 0 && (
+                <span
+                  className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full text-[9px] font-bold font-mono-num flex items-center justify-center"
+                  style={{ background: '#ff2d2d', color: '#fff' }}
+                >
+                  {regionFeedbackCount}
+                </span>
+              )}
+            </button>
+
             <div className="w-px h-4 mx-0.5" style={{ background: 'var(--hig-separator)' }} />
 
             <button
               type="button"
               onClick={() =>
-                setRenderOptions((p) => ({ ...p, zoom: Math.max(0.55, p.zoom - 0.12) }))
+                setRenderOptions((p) => zoomView(p, p.zoom / ZOOM_BUTTON_STEP))
               }
               className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
               title={t.zoomOut}
@@ -2932,7 +3147,7 @@ export function App() {
             <button
               type="button"
               onClick={() =>
-                setRenderOptions((p) => ({ ...p, zoom: Math.min(2.6, p.zoom + 0.12) }))
+                setRenderOptions((p) => zoomView(p, p.zoom * ZOOM_BUTTON_STEP))
               }
               className="md3-interactive w-7 h-7 rounded-full flex items-center justify-center cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
               title={t.zoomIn}
