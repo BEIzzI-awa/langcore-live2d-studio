@@ -11,7 +11,11 @@ export interface AccessoryCopy {
   tabUpload: string;
   anchors: Record<AccessoryAnchor, string>;
   loading: string;
+  /** Label of the button that pulls the latest list from the cloud. */
   refresh: string;
+  syncedAt: string;
+  like: string;
+  unlike: string;
   loadMore: string;
   empty: string;
   unavailable: string;
@@ -63,7 +67,10 @@ export const ACCESSORY_COPY: Record<PackLocale, AccessoryCopy> = {
     tabUpload: '上传',
     anchors: { head: '头上', body: '身上', float: '悬浮' },
     loading: '加载中…',
-    refresh: '刷新',
+    refresh: '同步',
+    syncedAt: '{time} 已同步',
+    like: '点赞',
+    unlike: '取消点赞',
     loadMore: '加载更多',
     empty: '素材库还是空的，来上传第一个配饰吧。',
     unavailable: '这个站点还没有开通云端配饰库',
@@ -124,7 +131,10 @@ export const ACCESSORY_COPY: Record<PackLocale, AccessoryCopy> = {
     tabUpload: '上傳',
     anchors: { head: '頭上', body: '身上', float: '懸浮' },
     loading: '載入中…',
-    refresh: '重新整理',
+    refresh: '同步',
+    syncedAt: '{time} 已同步',
+    like: '按讚',
+    unlike: '取消按讚',
     loadMore: '載入更多',
     empty: '素材庫還是空的，來上傳第一個配飾吧。',
     unavailable: '這個站點還沒有開通雲端配飾庫',
@@ -185,7 +195,10 @@ export const ACCESSORY_COPY: Record<PackLocale, AccessoryCopy> = {
     tabUpload: 'Upload',
     anchors: { head: 'Head', body: 'Body', float: 'Floating' },
     loading: 'Loading…',
-    refresh: 'Refresh',
+    refresh: 'Sync',
+    syncedAt: 'Synced {time}',
+    like: 'Like',
+    unlike: 'Unlike',
     loadMore: 'Load more',
     empty: 'The library is empty — upload the first accessory.',
     unavailable: 'This site has not enabled the cloud accessory library',
@@ -248,7 +261,10 @@ export const ACCESSORY_COPY: Record<PackLocale, AccessoryCopy> = {
     tabUpload: 'アップロード',
     anchors: { head: '頭', body: '体', float: '浮遊' },
     loading: '読み込み中…',
-    refresh: '更新',
+    refresh: '同期',
+    syncedAt: '{time} に同期',
+    like: 'いいね',
+    unlike: 'いいねを取り消す',
     loadMore: 'もっと見る',
     empty: 'ライブラリはまだ空です。最初のアクセサリーをアップロードしましょう。',
     unavailable: 'このサイトではクラウドアクセサリーライブラリが有効になっていません',
@@ -311,7 +327,10 @@ export const ACCESSORY_COPY: Record<PackLocale, AccessoryCopy> = {
     tabUpload: '업로드',
     anchors: { head: '머리', body: '몸', float: '떠다님' },
     loading: '불러오는 중…',
-    refresh: '새로고침',
+    refresh: '동기화',
+    syncedAt: '{time} 동기화됨',
+    like: '좋아요',
+    unlike: '좋아요 취소',
     loadMore: '더 보기',
     empty: '라이브러리가 아직 비어 있어요. 첫 액세서리를 업로드해 보세요.',
     unavailable: '이 사이트는 클라우드 액세서리 라이브러리를 아직 켜지 않았습니다',

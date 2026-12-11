@@ -14,7 +14,7 @@ import type { WornAccessory } from './userAccessories.ts';
 
 const OWNER_TOKEN_KEY = 'live2d-studio-accessory-owner';
 
-export type LibraryAccessory = AccessoryItem & { mine: boolean };
+export type LibraryAccessory = AccessoryItem & { mine: boolean; liked: boolean };
 
 export interface AccessoryPage {
   items: LibraryAccessory[];
@@ -109,6 +109,11 @@ export async function uploadAccessory(input: {
 
 export async function deleteAccessory(id: string): Promise<void> {
   await request<{ ok: boolean }>(`/${id}`, { method: 'DELETE' });
+}
+
+/** Likes are tied to this browser's token, so the same call with `false` takes one back. */
+export function setAccessoryLike(id: string, liked: boolean): Promise<{ likes: number; liked: boolean }> {
+  return request<{ likes: number; liked: boolean }>(`/${id}/like`, { method: liked ? 'POST' : 'DELETE' });
 }
 
 export function reportAccessory(id: string): Promise<{ hidden: boolean }> {

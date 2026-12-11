@@ -81,6 +81,7 @@ function rowToItem(row: Record<string, unknown>): AccessoryItem {
     height: Number(row.height),
     bytes: Number(row.bytes),
     createdAt: Number(row.created_at),
+    likes: Number(row.likes ?? 0),
   };
 }
 
@@ -114,7 +115,13 @@ export class AccessoryLibraryStore {
       owner_hash TEXT NOT NULL,
       created_at INTEGER NOT NULL,
       hidden INTEGER NOT NULL DEFAULT 0,
+      likes INTEGER NOT NULL DEFAULT 0,
       image BLOB NOT NULL
+    )`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS accessory_likes (
+      accessory_id TEXT NOT NULL,
+      voter_hash TEXT NOT NULL,
+      PRIMARY KEY (accessory_id, voter_hash)
     )`);
     sql.exec(`CREATE TABLE IF NOT EXISTS accessory_reports (
       accessory_id TEXT NOT NULL,
@@ -153,7 +160,7 @@ export class AccessoryLibraryStore {
   }
 
   /** Consumes one unit of a per-client daily quota; false when the quota is already spent. */
-  private takeQuota(clientHash: string, kind: 'upload' | 'report', limit: number, now: number): boolean {
+  private takeQuota(clientHash: string, kind: 'upload' | 'report' | 'like', limit: number, now: number): boolean {
     const day = dayOf(now);
     this.sql.exec('DELETE FROM accessory_quota WHERE day < ?', day);
     const used = this.count(
@@ -178,7 +185,7 @@ export class AccessoryLibraryStore {
    * `hidden` switches to the moderation queue (reported items) and is only reachable by an admin.
    */
   list(cursor: string | null, ownerHash: string | null, hidden = false): {
-    items: (AccessoryItem & { mine: boolean })[];
+    items: (AccessoryItem & { mine: boolean; liked: boolean })[];
     nextCursor: string | null;
     total: number;
   } {
@@ -186,8 +193,10 @@ export class AccessoryLibraryStore {
     const limit = ACCESSORY_LIMITS.pageSize;
     const rows = this.sql
       .exec(
-        `SELECT seq, id, name, anchor, place_x, place_y, place_size, width, height, bytes, owner_hash, created_at
+        `SELECT seq, id, name, anchor, place_x, place_y, place_size, width, height, bytes, owner_hash, created_at, likes,
+           (SELECT COUNT(*) FROM accessory_likes l WHERE l.accessory_id = accessories.id AND l.voter_hash = ?) AS liked
          FROM accessories WHERE hidden = ? AND seq < ? ORDER BY seq DESC LIMIT ?`,
+        ownerHash ?? '',
         hidden ? 1 : 0,
         before,
         limit + 1
@@ -198,6 +207,7 @@ export class AccessoryLibraryStore {
       items: page.map((row) => ({
         ...rowToItem(row),
         mine: ownerHash !== null && row.owner_hash === ownerHash,
+        liked: Number(row.liked) > 0,
       })),
       nextCursor: rows.length > limit ? String(page[page.length - 1].seq) : null,
       total: this.count('SELECT COUNT(*) AS n FROM accessories WHERE hidden = ?', hidden ? 1 : 0),
@@ -253,6 +263,7 @@ export class AccessoryLibraryStore {
       height: size.height,
       bytes: image.byteLength,
       createdAt: input.now,
+      likes: 0,
     };
   }
 
@@ -276,6 +287,41 @@ export class AccessoryLibraryStore {
     }
     this.sql.exec('DELETE FROM accessories WHERE id = ?', id);
     this.sql.exec('DELETE FROM accessory_reports WHERE accessory_id = ?', id);
+    this.sql.exec('DELETE FROM accessory_likes WHERE accessory_id = ?', id);
+  }
+
+  /**
+   * Sets or clears one browser's like. A voter is the hash of the browser-held token, so a like
+   * can be taken back later; new likes also count against the caller's daily per-client quota.
+   */
+  setLike(
+    id: string,
+    voterHash: string,
+    clientHash: string,
+    liked: boolean,
+    now: number
+  ): { likes: number; liked: boolean } {
+    if (!ID_PATTERN.test(id)) throw new AccessoryError('not_found', 404);
+    const row = this.sql.exec('SELECT hidden FROM accessories WHERE id = ?', id).toArray()[0];
+    if (!row || Number(row.hidden) !== 0) throw new AccessoryError('not_found', 404);
+    const has =
+      this.count(
+        'SELECT COUNT(*) AS n FROM accessory_likes WHERE accessory_id = ? AND voter_hash = ?',
+        id,
+        voterHash
+      ) > 0;
+    if (liked && !has) {
+      if (!this.takeQuota(clientHash, 'like', ACCESSORY_LIMITS.likesPerClientPerDay, now)) {
+        throw new AccessoryError('rate_limited', 429);
+      }
+      this.sql.exec('INSERT INTO accessory_likes (accessory_id, voter_hash) VALUES (?, ?)', id, voterHash);
+    } else if (!liked && has) {
+      this.sql.exec('DELETE FROM accessory_likes WHERE accessory_id = ? AND voter_hash = ?', id, voterHash);
+    }
+    // Recount instead of +1 / -1 so the stored total can never drift from the like rows.
+    const likes = this.count('SELECT COUNT(*) AS n FROM accessory_likes WHERE accessory_id = ?', id);
+    this.sql.exec('UPDATE accessories SET likes = ? WHERE id = ?', likes, id);
+    return { likes, liked };
   }
 
   /** Moderator decision that a reported item is fine: show it again and forget its reports. */
@@ -435,7 +481,7 @@ async function handleUpload(
     clientHash: await clientHashOf(request, store.clientSalt(), ctx.now),
     now: ctx.now,
   });
-  return json({ item: { ...item, mine: true } }, 201);
+  return json({ item: { ...item, mine: true, liked: false } }, 201);
 }
 
 /**
@@ -444,6 +490,7 @@ async function handleUpload(
  *   POST   /api/accessories                multipart upload: `meta` JSON + `image` PNG
  *   GET    /api/accessories/:id/image      PNG bytes (immutable)
  *   DELETE /api/accessories/:id            owner token or admin bearer
+ *   POST   /api/accessories/:id/like       like an item (DELETE takes the like back)
  *   POST   /api/accessories/:id/report     flag an item
  *   POST   /api/accessories/:id/restore    admin bearer: un-hide a reported item
  */
@@ -468,7 +515,7 @@ export async function handleAccessoryRequest(
       throw new AccessoryError('method_not_allowed', 405);
     }
 
-    const match = /^\/([0-9a-f]{16})(\/image|\/report|\/restore)?$/.exec(rest);
+    const match = /^\/([0-9a-f]{16})(\/image|\/like|\/report|\/restore)?$/.exec(rest);
     if (!match) throw new AccessoryError('not_found', 404);
     const [, id, action] = match;
 
@@ -489,6 +536,13 @@ export async function handleAccessoryRequest(
           'content-disposition': 'inline; filename="accessory.png"',
         },
       });
+    }
+    if (action === '/like') {
+      if (method !== 'POST' && method !== 'DELETE') throw new AccessoryError('method_not_allowed', 405);
+      const voterHash = await ownerHashOf(request);
+      if (!voterHash) throw new AccessoryError('bad_request', 400);
+      const clientHash = await clientHashOf(request, store.clientSalt(), ctx.now);
+      return json(store.setLike(id, voterHash, clientHash, method === 'POST', ctx.now));
     }
     if (action === '/report') {
       if (method !== 'POST') throw new AccessoryError('method_not_allowed', 405);

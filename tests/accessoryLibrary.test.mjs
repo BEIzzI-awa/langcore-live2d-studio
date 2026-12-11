@@ -249,6 +249,70 @@ test('client hashes are salted per library', async () => {
   assert.notEqual(a.clientSalt(), b.clientSalt());
 });
 
+test('likes: one per browser token, can be taken back, shown per viewer', async () => {
+  const store = newStore();
+  const { body } = await call(store, uploadRequest());
+  assert.equal(body.item.likes, 0);
+  assert.equal(body.item.liked, false);
+  const id = body.item.id;
+  const like = (owner, method = 'POST', ip = '203.0.113.7') =>
+    call(
+      store,
+      new Request(`https://studio.test/api/accessories/${id}/like`, {
+        method,
+        headers: owner ? { 'x-accessory-owner': owner, 'cf-connecting-ip': ip } : { 'cf-connecting-ip': ip },
+      })
+    );
+
+  assert.equal((await like(null)).res.status, 400);
+  assert.deepEqual((await like(OWNER_A)).body, { likes: 1, liked: true });
+  assert.deepEqual((await like(OWNER_A)).body, { likes: 1, liked: true }, 'liking twice does not stack');
+  assert.deepEqual((await like(OWNER_B)).body, { likes: 2, liked: true });
+
+  const listFor = async (owner) =>
+    (await call(store, new Request('https://studio.test/api/accessories', { headers: { 'x-accessory-owner': owner } })))
+      .body.items[0];
+  assert.deepEqual([(await listFor(OWNER_A)).likes, (await listFor(OWNER_A)).liked], [2, true]);
+  const OWNER_C = 'owner-token-cccccccccccccccccccccccc';
+  assert.deepEqual([(await listFor(OWNER_C)).likes, (await listFor(OWNER_C)).liked], [2, false]);
+
+  assert.deepEqual((await like(OWNER_A, 'DELETE')).body, { likes: 1, liked: false });
+  assert.deepEqual((await like(OWNER_A, 'DELETE')).body, { likes: 1, liked: false });
+  assert.equal((await like(OWNER_A, 'PUT')).res.status, 405);
+
+  const missing = await call(
+    store,
+    new Request('https://studio.test/api/accessories/0000000000000000/like', {
+      method: 'POST',
+      headers: { 'x-accessory-owner': OWNER_A },
+    })
+  );
+  assert.equal(missing.res.status, 404);
+});
+
+test('likes are rate limited per client and removed with the item', async () => {
+  const store = newStore();
+  const item = store.create({
+    name: 'Pin',
+    anchor: 'body',
+    placement: null,
+    image: fakePng(32, 32),
+    ownerHash: 'o',
+    clientHash: 'uploader',
+    now: 0,
+  });
+  for (let i = 0; i < ACCESSORY_LIMITS.likesPerClientPerDay; i++) {
+    store.setLike(item.id, `voter-${i}`, 'same-client', true, 0);
+  }
+  assert.throws(() => store.setLike(item.id, 'one-more', 'same-client', true, 0), { code: 'rate_limited' });
+  assert.equal(store.setLike(item.id, 'other', 'other-client', true, 0).likes, ACCESSORY_LIMITS.likesPerClientPerDay + 1);
+  // Taking a like back is always allowed, even with the quota spent.
+  assert.equal(store.setLike(item.id, 'voter-0', 'same-client', false, 0).likes, ACCESSORY_LIMITS.likesPerClientPerDay);
+
+  store.remove(item.id, 'o', false);
+  assert.throws(() => store.setLike(item.id, 'voter-1', 'x', true, 0), { code: 'not_found' });
+});
+
 test('list paginates with a cursor', async () => {
   const store = newStore();
   const total = ACCESSORY_LIMITS.pageSize + 3;

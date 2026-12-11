@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, CloudUpload, Flag, ImagePlus, RefreshCw, Ribbon, Trash2, X } from 'lucide-react';
+import { Check, CloudUpload, Flag, Heart, ImagePlus, RefreshCw, Ribbon, Trash2, X } from 'lucide-react';
 import { StudioSlider } from '../components/StudioSlider';
 import { useI18n } from '../i18n/translations';
 import {
@@ -8,6 +8,7 @@ import {
   listAccessories,
   prepareAccessoryImage,
   reportAccessory,
+  setAccessoryLike,
   uploadAccessory,
   type LibraryAccessory,
 } from './accessoryApi';
@@ -39,6 +40,9 @@ interface AccessoryLibraryPanelProps {
   onChangeWorn: (updater: (prev: WornAccessory[]) => WornAccessory[]) => void;
   onToast: (message: string) => void;
 }
+
+/** Reopening the panel pulls the list again once the last sync is older than this. */
+const RESYNC_AFTER_MS = 60_000;
 
 const SLIDER_OFFSET = 4;
 const SLIDER_MIN_SIZE = 0.2;
@@ -151,6 +155,9 @@ export const AccessoryLibraryPanel: React.FC<AccessoryLibraryPanelProps> = React
     const draftSeqRef = useRef(0);
     const fileRef = useRef<HTMLInputElement>(null);
     const requestSeqRef = useRef(0);
+    const [syncedAt, setSyncedAt] = useState<number | null>(null);
+    const lastSyncAttemptRef = useRef(0);
+    const likeBusyRef = useRef<Set<string>>(new Set());
 
     const draft = draftKey ? (worn.find((w) => w.key === draftKey) ?? null) : null;
 
@@ -161,6 +168,7 @@ export const AccessoryLibraryPanel: React.FC<AccessoryLibraryPanelProps> = React
 
     const loadFirstPage = useCallback(async () => {
       const seq = ++requestSeqRef.current;
+      lastSyncAttemptRef.current = Date.now();
       setStatus('loading');
       try {
         const page = await listAccessories(null);
@@ -168,6 +176,7 @@ export const AccessoryLibraryPanel: React.FC<AccessoryLibraryPanelProps> = React
         setItems(page.items);
         setNextCursor(page.nextCursor);
         setStatus('ready');
+        setSyncedAt(Date.now());
       } catch (err) {
         if (seq !== requestSeqRef.current) return;
         setItems([]);
@@ -176,8 +185,11 @@ export const AccessoryLibraryPanel: React.FC<AccessoryLibraryPanelProps> = React
       }
     }, []);
 
+    // Sync with the cloud when the panel opens: always the first time, later only if the list is stale.
+    // (The attempt time is recorded on failure too, so an unreachable backend is not hammered.)
     useEffect(() => {
-      if (open && status === 'idle') void loadFirstPage();
+      if (!open || status === 'loading') return;
+      if (status === 'idle' || Date.now() - lastSyncAttemptRef.current > RESYNC_AFTER_MS) void loadFirstPage();
     }, [loadFirstPage, open, status]);
 
     const loadMore = useCallback(async () => {
@@ -210,6 +222,28 @@ export const AccessoryLibraryPanel: React.FC<AccessoryLibraryPanelProps> = React
         onChangeWorn((prev) => wearAccessory(prev, wornFromLibraryItem(item)) ?? prev);
       },
       [copy.wornFull, onChangeWorn, onToast, worn]
+    );
+
+    const toggleLike = useCallback(
+      async (item: LibraryAccessory) => {
+        if (likeBusyRef.current.has(item.id)) return;
+        likeBusyRef.current.add(item.id);
+        const apply = (liked: boolean, likes: number) =>
+          setItems((prev) => prev.map((it) => (it.id === item.id ? { ...it, liked, likes } : it)));
+        const next = !item.liked;
+        // Show the result at once; the server's count replaces it (or it is rolled back on failure).
+        apply(next, Math.max(0, item.likes + (next ? 1 : -1)));
+        try {
+          const result = await setAccessoryLike(item.id, next);
+          apply(result.liked, result.likes);
+        } catch (err) {
+          apply(item.liked, item.likes);
+          fail(err);
+        } finally {
+          likeBusyRef.current.delete(item.id);
+        }
+      },
+      [fail]
     );
 
     const runConfirmed = useCallback(async () => {
@@ -477,7 +511,7 @@ export const AccessoryLibraryPanel: React.FC<AccessoryLibraryPanelProps> = React
                               className="max-w-full max-h-full object-contain"
                             />
                           </div>
-                          <div className="px-1.5 pt-1 pb-1.5">
+                          <div className="px-1.5 pt-1 pb-1">
                             <div
                               className="text-[11.5px] font-medium truncate"
                               style={{ color: 'var(--md-sys-color-on-surface)' }}
@@ -501,28 +535,47 @@ export const AccessoryLibraryPanel: React.FC<AccessoryLibraryPanelProps> = React
                             <Check className="w-3 h-3" />
                           </span>
                         )}
-                        {(item.mine || !wasReported) && (
-                          <span className="absolute top-1 right-1">
+                        <div className="flex items-center justify-between gap-1 px-1 pb-1">
                           <button
                             type="button"
-                            disabled={busyId !== null}
-                            data-accessory-action={item.mine ? 'remove' : 'report'}
-                            onClick={() => setConfirming({ id: item.id, kind: item.mine ? 'remove' : 'report' })}
-                            aria-label={`${item.mine ? copy.remove : copy.report}: ${item.name}`}
-                            title={item.mine ? copy.remove : copy.report}
-                            className="md3-interactive w-6 h-6 rounded-full flex items-center justify-center cursor-pointer"
+                            data-accessory-like=""
+                            onClick={() => void toggleLike(item)}
+                            aria-pressed={item.liked}
+                            aria-label={`${item.liked ? copy.unlike : copy.like}: ${item.name}`}
+                            title={item.liked ? copy.unlike : copy.like}
+                            className="md3-interactive h-6 px-1.5 rounded-full flex items-center gap-1 text-[10.5px] font-medium tabular-nums cursor-pointer"
                             style={{
                               background: 'var(--md-sys-color-surface-container)',
-                              color: item.mine
+                              color: item.liked
                                 ? 'var(--md-sys-color-error)'
                                 : 'var(--md-sys-color-on-surface-variant)',
                               border: '1px solid var(--md-sys-color-outline-variant)',
                             }}
                           >
-                            {item.mine ? <Trash2 className="w-3 h-3" /> : <Flag className="w-3 h-3" />}
+                            <Heart className="w-3 h-3" fill={item.liked ? 'currentColor' : 'none'} />
+                            {item.likes}
                           </button>
-                          </span>
-                        )}
+                          {(item.mine || !wasReported) && (
+                            <button
+                              type="button"
+                              disabled={busyId !== null}
+                              data-accessory-action={item.mine ? 'remove' : 'report'}
+                              onClick={() => setConfirming({ id: item.id, kind: item.mine ? 'remove' : 'report' })}
+                              aria-label={`${item.mine ? copy.remove : copy.report}: ${item.name}`}
+                              title={item.mine ? copy.remove : copy.report}
+                              className="md3-interactive w-6 h-6 rounded-full flex items-center justify-center cursor-pointer"
+                              style={{
+                                background: 'var(--md-sys-color-surface-container)',
+                                color: item.mine
+                                  ? 'var(--md-sys-color-error)'
+                                  : 'var(--md-sys-color-on-surface-variant)',
+                                border: '1px solid var(--md-sys-color-outline-variant)',
+                              }}
+                            >
+                              {item.mine ? <Trash2 className="w-3 h-3" /> : <Flag className="w-3 h-3" />}
+                            </button>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -530,7 +583,7 @@ export const AccessoryLibraryPanel: React.FC<AccessoryLibraryPanelProps> = React
               )}
 
               {status !== 'loading' && (
-                <div className="flex gap-1.5">
+                <div className="flex items-center gap-1.5">
                   {nextCursor && (
                     <button
                       type="button"
@@ -544,6 +597,7 @@ export const AccessoryLibraryPanel: React.FC<AccessoryLibraryPanelProps> = React
                   )}
                   <button
                     type="button"
+                    data-accessory-sync=""
                     onClick={() => void loadFirstPage()}
                     className="md3-interactive h-8 px-3 rounded-full text-[12px] font-medium flex items-center gap-1.5 cursor-pointer"
                     style={pillStyle(false)}
@@ -551,6 +605,14 @@ export const AccessoryLibraryPanel: React.FC<AccessoryLibraryPanelProps> = React
                     <RefreshCw className="w-3.5 h-3.5" />
                     {copy.refresh}
                   </button>
+                  {syncedAt !== null && status === 'ready' && (
+                    <span className="text-[11px] tabular-nums" style={mutedText} data-accessory-synced="">
+                      {copy.syncedAt.replace(
+                        '{time}',
+                        new Date(syncedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+                      )}
+                    </span>
+                  )}
                 </div>
               )}
             </>

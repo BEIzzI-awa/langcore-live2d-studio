@@ -16,6 +16,7 @@ export const ACCESSORY_LIMITS = {
   maxItems: 2_000,
   uploadsPerClientPerDay: 10,
   reportsPerClientPerDay: 20,
+  likesPerClientPerDay: 200,
   /** Distinct reporters needed before an item disappears from the public list. */
   reportsToHide: 3,
   pageSize: 48,
@@ -51,6 +52,7 @@ export interface AccessoryItem {
   height: number;
   bytes: number;
   createdAt: number;
+  likes: number;
 }
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
