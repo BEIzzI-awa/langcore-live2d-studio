@@ -1,6 +1,8 @@
 /**
- * The VTube Studio conversion kit that ships inside every export: Python / Node scripts that drive
- * PSD2Live, plus the rules the user's AI follows (AGENTS.md). Bundled as text and loaded on demand.
+ * What every export carries for the VTube Studio route: the rules the user's AI starts from
+ * (AGENTS.md) and get-vts-kit.py, which downloads one pinned release of the conversion kit. The kit
+ * itself (scripts that drive PSD2Live) is a separate project, github.com/BEIzzI-awa/langcore-vts-kit,
+ * so its third-party versions and hashes are maintained there. Bundled as text, loaded on demand.
  *
  * In the repo the two rule files are named *.export.md so coding agents working on the studio
  * itself do not take them as instructions for this repository.

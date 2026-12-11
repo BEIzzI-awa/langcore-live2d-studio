@@ -204,8 +204,8 @@ export interface CubismExportInput {
 
 /**
  * Bundles the active character as: layered PSD (one layer per part, registered on the rig canvas),
- * .exp3.json expressions, parameter / part tables, the VTube Studio conversion kit with the rules
- * for the user's AI (AGENTS.md), and PROMPT.md for rigging by hand in Cubism Editor.
+ * .exp3.json expressions, parameter / part tables, the rules for the user's AI (AGENTS.md) with the
+ * script that fetches the VTube Studio conversion kit, and PROMPT.md for rigging by hand in Cubism Editor.
  */
 export async function exportCubismPackage(input: CubismExportInput): Promise<CubismExportResult> {
   const { manifest, characterName, locale, onProgress } = input;
@@ -341,7 +341,7 @@ export async function exportCubismPackage(input: CubismExportInput): Promise<Cub
   });
   entries.push({ path: 'PROMPT.md', data: encoder.encode(riggingPrompt + '\n') });
 
-  // Conversion kit and AI rules. Loaded on demand so the scripts stay out of the main bundle.
+  // AI rules and the script that fetches the conversion kit. Loaded on demand.
   const { loadVtsKitFiles } = await import('./vtsKitFiles');
   for (const file of await loadVtsKitFiles()) {
     entries.push({ path: file.path, data: encoder.encode(file.text) });

@@ -29,12 +29,12 @@ export const CUBISM_EXPORT_COPY: Record<
 > = {
   'zh-CN': {
     button: '导出到 VTS',
-    buttonTitle: '导出 VTube Studio 转换包：分层 PSD、表情、转换脚本和给 AI 的规则',
+    buttonTitle: '导出到 VTube Studio：分层 PSD、表情和给 AI 的规则（自动转换需要 Windows 电脑）',
     working: '正在导出 PSD…',
     failed: '导出失败',
     dialogTitle: '已导出，下一步交给你的 AI',
     dialogBody: (layers, expressions) =>
-      `压缩包里有 ${layers} 层的 PSD、${expressions} 个表情文件、转换脚本和写给 AI 的规则（AGENTS.md）。解压后在那个文件夹里打开你的 AI 编程助手（Claude Code、Codex 等），把下面这段话发给它，它会检查并装好缺的组件，再把角色转成 VTube Studio 能加载的模型。转换目前只支持 Windows。`,
+      `压缩包里有 ${layers} 层的 PSD、${expressions} 个表情文件、参数表和写给 AI 的规则（AGENTS.md）。在 Windows 电脑上解压，在那个文件夹里打开你的 AI 编程助手（Claude Code、Codex 等），把下面这段话发给它：它会下载转换工具 langcore-vts-kit、装好缺的组件，再把角色转成 VTube Studio 能加载的模型。自动转换只支持 Windows；其他系统可以用包里的 PSD 和 PROMPT.md 在 Cubism Editor 里手工绑定。`,
     copy: '复制提示词',
     copied: '已复制',
     close: '关闭',
@@ -42,12 +42,12 @@ export const CUBISM_EXPORT_COPY: Record<
   },
   'zh-TW': {
     button: '匯出到 VTS',
-    buttonTitle: '匯出 VTube Studio 轉換包：分層 PSD、表情、轉換腳本和給 AI 的規則',
+    buttonTitle: '匯出到 VTube Studio：分層 PSD、表情和給 AI 的規則（自動轉換需要 Windows 電腦）',
     working: '正在匯出 PSD…',
     failed: '匯出失敗',
     dialogTitle: '已匯出，下一步交給你的 AI',
     dialogBody: (layers, expressions) =>
-      `壓縮檔裡有 ${layers} 層的 PSD、${expressions} 個表情檔、轉換腳本和寫給 AI 的規則（AGENTS.md）。解壓後在那個資料夾裡開啟你的 AI 程式助手（Claude Code、Codex 等），把下面這段話發給它，它會檢查並裝好缺少的元件，再把角色轉成 VTube Studio 能載入的模型。轉換目前只支援 Windows。`,
+      `壓縮檔裡有 ${layers} 層的 PSD、${expressions} 個表情檔、參數表和寫給 AI 的規則（AGENTS.md）。在 Windows 電腦上解壓，在那個資料夾裡開啟你的 AI 程式助手（Claude Code、Codex 等），把下面這段話發給它：它會下載轉換工具 langcore-vts-kit、裝好缺少的元件，再把角色轉成 VTube Studio 能載入的模型。自動轉換只支援 Windows；其他系統可以用包裡的 PSD 和 PROMPT.md 在 Cubism Editor 裡手動綁定。`,
     copy: '複製提示詞',
     copied: '已複製',
     close: '關閉',
@@ -55,12 +55,12 @@ export const CUBISM_EXPORT_COPY: Record<
   },
   en: {
     button: 'To VTS',
-    buttonTitle: 'Export the VTube Studio conversion package: layered PSD, expressions, scripts and rules for your AI',
+    buttonTitle: 'Export for VTube Studio: layered PSD, expressions and rules for your AI (the automatic conversion needs a Windows PC)',
     working: 'Exporting PSD…',
     failed: 'Export failed',
     dialogTitle: 'Exported. Hand the next step to your AI',
     dialogBody: (layers, expressions) =>
-      `The archive holds a ${layers}-layer PSD, ${expressions} expression files, the conversion scripts and the rules for your AI (AGENTS.md, written in Chinese). Unzip it, open your AI coding assistant (Claude Code, Codex, ...) in that folder and send it the message below. It checks for and installs the missing components, then converts the character into a model VTube Studio can load. The conversion runs on Windows only.`,
+      `The archive holds a ${layers}-layer PSD, ${expressions} expression files, the parameter tables and the rules for your AI (AGENTS.md, written in Chinese). Unzip it on a Windows PC, open your AI coding assistant (Claude Code, Codex, ...) in that folder and send it the message below: it downloads the conversion kit (langcore-vts-kit), installs the missing components, then converts the character into a model VTube Studio can load. The automatic conversion is Windows-only; on other systems use the PSD and PROMPT.md to rig by hand in Cubism Editor.`,
     copy: 'Copy prompt',
     copied: 'Copied',
     close: 'Close',
@@ -68,12 +68,12 @@ export const CUBISM_EXPORT_COPY: Record<
   },
   ja: {
     button: 'VTS へ出力',
-    buttonTitle: 'VTube Studio 変換パッケージを出力：レイヤー分け PSD・表情・変換スクリプト・AI 向けルール',
+    buttonTitle: 'VTube Studio 向けに出力：レイヤー分け PSD・表情・AI 向けルール（自動変換には Windows PC が必要）',
     working: 'PSD を出力中…',
     failed: '出力に失敗しました',
     dialogTitle: '出力しました。続きは AI に任せましょう',
     dialogBody: (layers, expressions) =>
-      `アーカイブには ${layers} レイヤーの PSD、${expressions} 個の表情ファイル、変換スクリプト、AI 向けのルール（AGENTS.md、中国語）が入っています。解凍したフォルダーで AI コーディングアシスタント（Claude Code、Codex など）を開き、下のメッセージを送ってください。不足しているコンポーネントを確認してインストールし、VTube Studio で読み込めるモデルに変換します。変換は現在 Windows のみ対応です。`,
+      `アーカイブには ${layers} レイヤーの PSD、${expressions} 個の表情ファイル、パラメータ表、AI 向けのルール（AGENTS.md、中国語）が入っています。Windows PC で解凍し、そのフォルダーで AI コーディングアシスタント（Claude Code、Codex など）を開いて下のメッセージを送ってください。変換キット langcore-vts-kit をダウンロードし、不足しているコンポーネントをインストールして、VTube Studio で読み込めるモデルに変換します。自動変換は Windows のみ対応です。他の OS では同梱の PSD と PROMPT.md を使って Cubism Editor で手作業でリギングできます。`,
     copy: 'プロンプトをコピー',
     copied: 'コピーしました',
     close: '閉じる',
@@ -81,12 +81,12 @@ export const CUBISM_EXPORT_COPY: Record<
   },
   ko: {
     button: 'VTS로 내보내기',
-    buttonTitle: 'VTube Studio 변환 패키지 내보내기: 레이어 PSD, 표정, 변환 스크립트, AI용 규칙',
+    buttonTitle: 'VTube Studio용 내보내기: 레이어 PSD, 표정, AI용 규칙(자동 변환에는 Windows PC 필요)',
     working: 'PSD 내보내는 중…',
     failed: '내보내기 실패',
     dialogTitle: '내보냈습니다. 다음 단계는 AI에게 맡기세요',
     dialogBody: (layers, expressions) =>
-      `압축 파일에는 ${layers}개 레이어의 PSD, 표정 파일 ${expressions}개, 변환 스크립트, AI용 규칙(AGENTS.md, 중국어)이 들어 있습니다. 압축을 푼 폴더에서 AI 코딩 도우미(Claude Code, Codex 등)를 열고 아래 메시지를 보내세요. 부족한 구성 요소를 확인해 설치한 뒤 VTube Studio에서 불러올 수 있는 모델로 변환합니다. 변환은 현재 Windows에서만 됩니다.`,
+      `압축 파일에는 ${layers}개 레이어의 PSD, 표정 파일 ${expressions}개, 파라미터 표, AI용 규칙(AGENTS.md, 중국어)이 들어 있습니다. Windows PC에서 압축을 풀고 그 폴더에서 AI 코딩 도우미(Claude Code, Codex 등)를 열어 아래 메시지를 보내세요. 변환 키트 langcore-vts-kit을 내려받고 부족한 구성 요소를 설치한 뒤 VTube Studio에서 불러올 수 있는 모델로 변환합니다. 자동 변환은 Windows에서만 됩니다. 다른 OS에서는 함께 들어 있는 PSD와 PROMPT.md로 Cubism Editor에서 직접 리깅할 수 있습니다.`,
     copy: '프롬프트 복사',
     copied: '복사됨',
     close: '닫기',
@@ -146,6 +146,8 @@ function zhPrompt(input: RiggingPromptInput): string {
   const px = (v: number) => `${Math.round(v * scale * 10) / 10}`;
   const lines: string[] = [];
   lines.push(`# 任务：把「${characterName}」重建成 VTube Studio 可用的 Live2D 模型`);
+  lines.push('');
+  lines.push('> 这份提示词用于手工绑定。在 Windows 上想全自动转换，改走同一文件夹里的 `AGENTS.md`：它会下载转换工具 [langcore-vts-kit](https://github.com/BEIzzI-awa/langcore-vts-kit) 并跑完整个流程。');
   lines.push('');
   lines.push(
     `我从 LangCore Live2D Studio 导出了一个压缩包，已经解压在当前文件夹。请你用手头能用的 Live2D 建模工具（Live2D Cubism Editor，或 PSD2Live 这类可以脚本驱动的工具）把它做成 Cubism 模型，最终要有 \`.moc3\`、\`.model3.json\`、贴图、\`.physics3.json\` 和表情文件，能直接放进 VTube Studio 的 \`Live2DModels\` 文件夹使用。`
@@ -267,6 +269,8 @@ function enPrompt(input: RiggingPromptInput): string {
   const px = (v: number) => `${Math.round(v * scale * 10) / 10}`;
   const lines: string[] = [];
   lines.push(`# Task: rebuild "${characterName}" as a Live2D model that VTube Studio can load`);
+  lines.push('');
+  lines.push('> This prompt is for rigging by hand. For a fully automatic conversion on Windows, follow `AGENTS.md` in the same folder instead: it downloads the conversion kit [langcore-vts-kit](https://github.com/BEIzzI-awa/langcore-vts-kit) and runs the whole route.');
   lines.push('');
   lines.push(
     'I exported an archive from LangCore Live2D Studio and unzipped it in the current folder. Use whatever Live2D rigging tool you can drive (Live2D Cubism Editor, or a scriptable tool such as PSD2Live) to turn it into a Cubism model: `.moc3`, `.model3.json`, textures, `.physics3.json` and the expression files, ready to drop into VTube Studio\'s `Live2DModels` folder.'
