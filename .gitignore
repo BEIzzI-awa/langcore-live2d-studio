@@ -1,15 +1,21 @@
 # Dependencies & build outputs
 node_modules/
 dist/
+coverage/
 .wrangler/
 .env
-.env.local
+.env.*
+*.local
 
 # OS & editor files
 .DS_Store
+Thumbs.db
 *.log
+.vscode/
+.idea/
 
-# Local packaging, demos & standalone scratch assets (keep repo focused on LangCore + Skill)
+# Local agent session logs, packaging, demos & standalone scratch assets (keep repo focused on LangCore + Skill)
+agy-session-*.md
 *.zip
 *.mp4
 bilibili-cover.jpg

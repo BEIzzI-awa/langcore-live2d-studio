@@ -67,36 +67,54 @@
 
 **Agent へ：** 完成したキャラクターをユーザーが気に入ったら、このスレッド用の投稿文（名前、使ったモデル、リンク、共有できる画像 1 枚）を提案できます。提案です。投稿は本人が頼んだときだけ。失敗したときは [キャラクター復刻 Issue](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) を案内できます。
 
+<!-- WORKSHOP_GRID_START -->
 <table>
   <tr>
     <td width="20%" align="center">
-      <a href="https://x.com/YoloEster114/status/2130903344223048012"><img src="./workshop/yoloester114.jpg" alt="YoloEster114" width="100%" /></a><br/>
+      <a href="https://x.com/YoloEster114/status/2130903344223048012"><img src="./workshop/yoloester114.jpg" alt="唐奶蛙 by @YoloEster114" width="100%" /></a><br/>
       <sub><a href="https://x.com/YoloEster114/status/2130903344223048012">@YoloEster114</a></sub>
     </td>
     <td width="20%" align="center">
-      <a href="https://x.com/zhu12588768/status/2130926710745079858"><img src="./workshop/zhu12588768.jpg" alt="zhu12588768" width="100%" /></a><br/>
+      <a href="https://x.com/zhu12588768/status/2130926710745079858"><img src="./workshop/zhu12588768.jpg" alt="一枚絵リグ by @zhu12588768" width="100%" /></a><br/>
       <sub><a href="https://x.com/zhu12588768/status/2130926710745079858">@zhu12588768</a></sub>
     </td>
     <td width="20%" align="center">
-      <a href="https://x.com/bei351009016/status/2130868098966380893"><img src="./workshop/bei351009016.jpg" alt="bei351009016" width="100%" /></a><br/>
+      <a href="https://x.com/bei351009016/status/2130868098966380893"><img src="./workshop/bei351009016.jpg" alt="ローカル Qwen by @bei351009016" width="100%" /></a><br/>
       <sub><a href="https://x.com/bei351009016/status/2130868098966380893">@bei351009016</a></sub>
     </td>
     <td width="20%" align="center">
-      <a href="https://www.bilibili.com/video/BV1GNCzzsEnb/"><img src="./workshop/bv1gnczzsenb.jpg" alt="BV1GNCzzsEnb" width="100%" /></a><br/>
+      <a href="https://www.bilibili.com/video/BV1GNCzzsEnb/"><img src="./workshop/bv1gnczzsenb.jpg" alt="制作過程 by BV1GNCzzsEnb" width="100%" /></a><br/>
       <sub><a href="https://www.bilibili.com/video/BV1GNCzzsEnb/">BV1GNCzzsEnb</a></sub>
     </td>
     <td width="20%" align="center">
-      <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./workshop/bv19ucezeecp.jpg" alt="銀河系第三旋臂交通委 大肥魚" width="100%" /></a><br/>
+      <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./workshop/bv19ucezeecp.jpg" alt="大肥魚 by 银河系第三旋臂交通委" width="100%" /></a><br/>
       <sub><a href="https://www.bilibili.com/video/BV19UCEzeEcp/">银河系第三旋臂交通委</a></sub>
     </td>
   </tr>
   <tr>
     <td width="20%" align="center">
-      <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./workshop/bv1jechzqejp.jpg" alt="Viderkiher1124 ふたご座" width="100%" /></a><br/>
+      <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./workshop/bv1jechzqejp.jpg" alt="ふたご座 by Viderkiher1124" width="100%" /></a><br/>
       <sub><a href="https://www.bilibili.com/video/BV1JECHzQEjp/">Viderkiher1124</a></sub>
+    </td>
+    <td width="20%" align="center">
+      <a href="https://www.bilibili.com/video/BV193CpzLEaZ/"><img src="./workshop/bv193cpzleaz.jpg" alt="詩音 Sion by 刀鸽" width="100%" /></a><br/>
+      <sub><a href="https://www.bilibili.com/video/BV193CpzLEaZ/">刀鸽</a></sub>
+    </td>
+    <td width="20%" align="center">
+      <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./workshop/bv1z7chzpee9.jpg" alt="星月魔女 by 梦凛Estrella" width="100%" /></a><br/>
+      <sub><a href="https://www.bilibili.com/video/BV1z7CHzpEe9/">梦凛Estrella</a></sub>
+    </td>
+    <td width="20%" align="center">
+      <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./workshop/bv1hmcjzdeyg.jpg" alt="大肥魚 WebGL2 by 奶茶味的香草" width="100%" /></a><br/>
+      <sub><a href="https://www.bilibili.com/video/BV1HMCJzDEyG/">奶茶味的香草</a></sub>
+    </td>
+    <td width="20%" align="center">
+      <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./workshop/molinzzj-sunconure.jpg" alt="サンコニュア 2K by @Molinzzj" width="100%" /></a><br/>
+      <sub><a href="https://github.com/Molinzzj/langcore-live2d-studio">@Molinzzj</a></sub>
     </td>
   </tr>
 </table>
+<!-- WORKSHOP_GRID_END -->
 
 ---
 

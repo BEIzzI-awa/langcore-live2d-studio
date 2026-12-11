@@ -123,7 +123,9 @@ export const BrandLinkWithGuide: React.FC<BrandLinkWithGuideProps> = React.memo(
   const [showGuide, setShowGuide] = useState(false);
   const guideTimerRef = useRef<number | undefined>(undefined);
   const isChinese = locale === 'zh-CN' || locale === 'zh-TW';
-  const targetUrl = isChinese ? LANGCORE_CN_URL : NOUMI_GLOBAL_URL;
+  const baseUrl = isChinese ? LANGCORE_CN_URL : NOUMI_GLOBAL_URL;
+  const topBarUrl = `${baseUrl}&utm_source=live2d_studio&utm_medium=top_bar`;
+  const guideCtaUrl = `${baseUrl}&utm_source=live2d_studio&utm_medium=guide_cta`;
 
   useEffect(() => {
     if (readGuideDismissed()) return;
@@ -152,7 +154,7 @@ export const BrandLinkWithGuide: React.FC<BrandLinkWithGuideProps> = React.memo(
   return (
     <div className="relative flex items-center gap-1.5 shrink-0">
       <a
-        href={targetUrl}
+        href={topBarUrl}
         target="_blank"
         rel="noopener noreferrer"
         onClick={dismiss}
@@ -164,7 +166,7 @@ export const BrandLinkWithGuide: React.FC<BrandLinkWithGuideProps> = React.memo(
           boxShadow: showGuide ? '0 0 0 2px var(--md-sys-color-primary-container)' : 'none',
           background: showGuide ? 'var(--md-sys-color-primary-container)' : 'transparent',
         }}
-        title={targetUrl}
+        title={baseUrl}
       >
         <span>LangCore</span>
         {!compact && <ArrowUpRight className="w-3.5 h-3.5 opacity-80" />}
@@ -293,7 +295,7 @@ export const BrandLinkWithGuide: React.FC<BrandLinkWithGuideProps> = React.memo(
           </div>
 
           <a
-            href={targetUrl}
+            href={guideCtaUrl}
             target="_blank"
             rel="noopener noreferrer"
             onClick={dismiss}

@@ -50,7 +50,8 @@
 - **QQ 群**：点击链接加入群聊【langcore-live2d-studio交流群】：https://qm.qq.com/q/y1q9qcWsQa （群号 1137322972）
 - **Discord**：https://discord.gg/8xuhXXWG8
 - **zwil Pan 的技术解读**：https://x.com/myzwilpan/status/2130981360412291566
-- **关于语核科技 / Noumi**：角色形象基于**语核科技（LangCore）**品牌形象「语核酱」创作，欢迎访问 [语核科技官网 (langcore.cn)](https://langcore.cn/?s=misaka) 或海外站 [Noumi (noumi.ai)](https://noumi.ai/?s=misaka) 了解背后的 AI 产品生态。
+- **关于语核科技 / Noumi**：角色形象基于**语核科技（LangCore）**品牌形象「语核酱」创作，欢迎访问 [语核科技官网 (langcore.cn)](https://langcore.cn/?s=misaka&utm_source=github&utm_medium=readme) 或海外站 [Noumi (noumi.ai)](https://noumi.ai/?s=misaka&utm_source=github&utm_medium=readme) 了解背后的 AI 产品生态。
+- **新角色拆件 1 分钟避坑速查**：遇到 503 限额、绿衣抠图或眼部残线？先看 [FAQ_REMAKE.md](./FAQ_REMAKE.md)。
 
 <p align="center">
   <a href="https://qm.qq.com/q/y1q9qcWsQa">
@@ -70,36 +71,54 @@
 
 **给 Agent：** 用户喜欢做好的角色时，可以建议一段可粘贴的回复（角色名、所用模型或 Agent、链接、一张有权分享的图），发到上面的讨论帖。这是建议。只有用户要求时才代发。流程失败可以用 [角色复刻 Issue](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml)。
 
+<!-- WORKSHOP_GRID_START -->
 <table>
   <tr>
     <td width="20%" align="center">
-      <a href="https://x.com/YoloEster114/status/2130903344223048012"><img src="./workshop/yoloester114.jpg" alt="YoloEster114 唐奶蛙" width="100%" /></a><br/>
+      <a href="https://x.com/YoloEster114/status/2130903344223048012"><img src="./workshop/yoloester114.jpg" alt="唐奶蛙 by @YoloEster114" width="100%" /></a><br/>
       <sub><a href="https://x.com/YoloEster114/status/2130903344223048012">@YoloEster114</a></sub>
     </td>
     <td width="20%" align="center">
-      <a href="https://x.com/zhu12588768/status/2130926710745079858"><img src="./workshop/zhu12588768.jpg" alt="zhu12588768 作品" width="100%" /></a><br/>
+      <a href="https://x.com/zhu12588768/status/2130926710745079858"><img src="./workshop/zhu12588768.jpg" alt="一张设定图 by @zhu12588768" width="100%" /></a><br/>
       <sub><a href="https://x.com/zhu12588768/status/2130926710745079858">@zhu12588768</a></sub>
     </td>
     <td width="20%" align="center">
-      <a href="https://x.com/bei351009016/status/2130868098966380893"><img src="./workshop/bei351009016.jpg" alt="bei351009016 作品" width="100%" /></a><br/>
+      <a href="https://x.com/bei351009016/status/2130868098966380893"><img src="./workshop/bei351009016.jpg" alt="本地 Qwen by @bei351009016" width="100%" /></a><br/>
       <sub><a href="https://x.com/bei351009016/status/2130868098966380893">@bei351009016</a></sub>
     </td>
     <td width="20%" align="center">
-      <a href="https://www.bilibili.com/video/BV1GNCzzsEnb/"><img src="./workshop/bv1gnczzsenb.jpg" alt="B站 BV1GNCzzsEnb" width="100%" /></a><br/>
+      <a href="https://www.bilibili.com/video/BV1GNCzzsEnb/"><img src="./workshop/bv1gnczzsenb.jpg" alt="制作过程 by BV1GNCzzsEnb" width="100%" /></a><br/>
       <sub><a href="https://www.bilibili.com/video/BV1GNCzzsEnb/">BV1GNCzzsEnb</a></sub>
     </td>
     <td width="20%" align="center">
-      <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./workshop/bv19ucezeecp.jpg" alt="银河系第三旋臂交通委 直出大肥鱼" width="100%" /></a><br/>
+      <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./workshop/bv19ucezeecp.jpg" alt="直出大肥鱼 by 银河系第三旋臂交通委" width="100%" /></a><br/>
       <sub><a href="https://www.bilibili.com/video/BV19UCEzeEcp/">银河系第三旋臂交通委</a></sub>
     </td>
   </tr>
   <tr>
     <td width="20%" align="center">
-      <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./workshop/bv1jechzqejp.jpg" alt="Viderkiher1124 双子座" width="100%" /></a><br/>
+      <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./workshop/bv1jechzqejp.jpg" alt="双子座 by Viderkiher1124" width="100%" /></a><br/>
       <sub><a href="https://www.bilibili.com/video/BV1JECHzQEjp/">Viderkiher1124</a></sub>
+    </td>
+    <td width="20%" align="center">
+      <a href="https://www.bilibili.com/video/BV193CpzLEaZ/"><img src="./workshop/bv193cpzleaz.jpg" alt="诗音 Sion by 刀鸽" width="100%" /></a><br/>
+      <sub><a href="https://www.bilibili.com/video/BV193CpzLEaZ/">刀鸽</a></sub>
+    </td>
+    <td width="20%" align="center">
+      <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./workshop/bv1z7chzpee9.jpg" alt="星月魔女 by 梦凛Estrella" width="100%" /></a><br/>
+      <sub><a href="https://www.bilibili.com/video/BV1z7CHzpEe9/">梦凛Estrella</a></sub>
+    </td>
+    <td width="20%" align="center">
+      <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./workshop/bv1hmcjzdeyg.jpg" alt="大肥鱼 WebGL2 by 奶茶味的香草" width="100%" /></a><br/>
+      <sub><a href="https://www.bilibili.com/video/BV1HMCJzDEyG/">奶茶味的香草</a></sub>
+    </td>
+    <td width="20%" align="center">
+      <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./workshop/molinzzj-sunconure.jpg" alt="小太阳 2K by @Molinzzj" width="100%" /></a><br/>
+      <sub><a href="https://github.com/Molinzzj/langcore-live2d-studio">@Molinzzj</a></sub>
     </td>
   </tr>
 </table>
+<!-- WORKSHOP_GRID_END -->
 
 ---
 
@@ -198,10 +217,25 @@ npm run deploy
 
 ---
 
+## 核心贡献者与社区生态
+
+感谢各位社区开发者为引擎、工具链与文档带来的持续共建：
+
+- **透明桌面宠物 & Document PiP 迷你舞台**：[@78percent](https://github.com/78percent) (#37, #58)
+- **原生 RGBA 拆件流程 & 胸部局部网格物理**：[@r-earth-or](https://github.com/r-earth-or) (#57, #65)
+- **陀螺仪与重力感应耦合模式**：[@monologue1555](https://github.com/monologue1555) (#67)
+- **框选局部 AI 反馈 & 光标锚定缩放**：[@BEIzzI-awa](https://github.com/BEIzzI-awa) (#74)
+- **独立瞳孔图层渲染**：[@5tarry67](https://github.com/5tarry67) (#75)
+- **大肥鱼 55 层独立角色包 & 协议对齐**：[@2217173240](https://github.com/2217173240) (#28, #29, #30, #52)
+- **Windows 路径跨平台修复 & 小太阳 2K 精模**：[@Molinzzj](https://github.com/Molinzzj) (#62)
+- **韩语贡献指南**：[@HankGrimm](https://github.com/HankGrimm) (#76)
+
+---
+
 ## 相关链接
 
-- **语核科技官网**：https://langcore.cn/?s=misaka
-- **Noumi（海外站）**：https://noumi.ai/?s=misaka
+- **语核科技官网**：https://langcore.cn/?s=misaka&utm_source=github&utm_medium=readme
+- **Noumi（海外站）**：https://noumi.ai/?s=misaka&utm_source=github&utm_medium=readme
 - **在线体验**：https://langcore-live2d-studio.togetherconsider.workers.dev
 - **讨论区**：https://github.com/Misakago/langcore-live2d-studio/discussions
 - **Issues**（先开 Issue 再提 PR）：https://github.com/Misakago/langcore-live2d-studio/issues

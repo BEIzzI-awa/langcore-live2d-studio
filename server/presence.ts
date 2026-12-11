@@ -24,16 +24,29 @@ const JSON_HEADERS = {
   'cache-control': 'no-store',
 };
 
+const MAX_BODY_BYTES = 1024;
+
 export class PresenceRoom {
   constructor(private readonly state: PresenceState) {}
 
   async fetch(request: Request): Promise<Response> {
+    const contentLength = Number(request.headers.get('content-length') || '0');
+    if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+      return Response.json({ error: 'Payload too large' }, { status: 413, headers: JSON_HEADERS });
+    }
     const stored = (await this.state.storage.get<Record<string, number>>('sessions')) ?? {};
     const sessions = new Map(Object.entries(stored));
     let id = '';
     if (request.method === 'POST') {
-      const body = (await request.json().catch(() => null)) as { id?: unknown } | null;
-      if (body && typeof body.id === 'string') id = body.id;
+      const raw = await request.text().catch(() => '');
+      if (raw.length <= MAX_BODY_BYTES) {
+        try {
+          const body = JSON.parse(raw) as { id?: unknown } | null;
+          if (body && typeof body.id === 'string') id = body.id;
+        } catch {
+          // Ignore malformed JSON body
+        }
+      }
     }
     const count = touchPresence(sessions, id, Date.now());
     await this.state.storage.put('sessions', Object.fromEntries(sessions));

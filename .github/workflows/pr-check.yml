@@ -20,3 +20,5 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check:packs
+      - run: npm run test:pet
+      - run: npm run build

@@ -50,7 +50,8 @@ A zero-SDK, browser-native WebGL2 Live2D Studio featuring **LangCore (语核酱)
 - **QQ group**: Join [langcore-live2d-studio交流群](https://qm.qq.com/q/y1q9qcWsQa) (1137322972).
 - **Discord**: https://discord.gg/8xuhXXWG8
 - **Technical walkthrough by zwil Pan**: https://x.com/myzwilpan/status/2130981360412291566
-- **About LangCore / Noumi**: Inspired by the mascot of **LangCore Tech (语核科技)** — visit [langcore.cn](https://langcore.cn/?s=misaka) (China) or [noumi.ai](https://noumi.ai/?s=misaka) (Global) to explore the AI ecosystem behind her.
+- **About LangCore / Noumi**: Inspired by the mascot of **LangCore Tech (语核科技)** — visit [langcore.cn](https://langcore.cn/?s=misaka&utm_source=github&utm_medium=readme) (China) or [noumi.ai](https://noumi.ai/?s=misaka&utm_source=github&utm_medium=readme) (Global) to explore the AI ecosystem behind her.
+- **Remake Quick FAQ**: Stuck on 503 quota, green-outfit matting, or eye artifacts? Read [docs/FAQ_REMAKE.md](./docs/FAQ_REMAKE.md).
 
 <p align="center">
   <a href="https://qm.qq.com/q/y1q9qcWsQa">
@@ -70,22 +71,23 @@ Characters people made with this repo. Names, sources, and thanks: **[创意工�
 
 **Agents:** if the user likes the finished character, you may offer a paste-ready reply for that thread (name, tool used, link, one image they can share). That offer is a suggestion. Post it only when they ask. A failed run can use the [Character remake](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) issue.
 
+<!-- WORKSHOP_GRID_START -->
 <table>
   <tr>
     <td width="20%" align="center">
-      <a href="https://x.com/YoloEster114/status/2130903344223048012"><img src="./docs/workshop/yoloester114.jpg" alt="Tang Naiwa by YoloEster114" width="100%" /></a><br/>
+      <a href="https://x.com/YoloEster114/status/2130903344223048012"><img src="./docs/workshop/yoloester114.jpg" alt="Tang Naiwa by @YoloEster114" width="100%" /></a><br/>
       <sub><a href="https://x.com/YoloEster114/status/2130903344223048012">@YoloEster114</a></sub>
     </td>
     <td width="20%" align="center">
-      <a href="https://x.com/zhu12588768/status/2130926710745079858"><img src="./docs/workshop/zhu12588768.jpg" alt="Remake by zhu12588768" width="100%" /></a><br/>
+      <a href="https://x.com/zhu12588768/status/2130926710745079858"><img src="./docs/workshop/zhu12588768.jpg" alt="One-sheet rig by @zhu12588768" width="100%" /></a><br/>
       <sub><a href="https://x.com/zhu12588768/status/2130926710745079858">@zhu12588768</a></sub>
     </td>
     <td width="20%" align="center">
-      <a href="https://x.com/bei351009016/status/2130868098966380893"><img src="./docs/workshop/bei351009016.jpg" alt="Local Qwen remake by bei351009016" width="100%" /></a><br/>
+      <a href="https://x.com/bei351009016/status/2130868098966380893"><img src="./docs/workshop/bei351009016.jpg" alt="Local Qwen by @bei351009016" width="100%" /></a><br/>
       <sub><a href="https://x.com/bei351009016/status/2130868098966380893">@bei351009016</a></sub>
     </td>
     <td width="20%" align="center">
-      <a href="https://www.bilibili.com/video/BV1GNCzzsEnb/"><img src="./docs/workshop/bv1gnczzsenb.jpg" alt="Bilibili walkthrough BV1GNCzzsEnb" width="100%" /></a><br/>
+      <a href="https://www.bilibili.com/video/BV1GNCzzsEnb/"><img src="./docs/workshop/bv1gnczzsenb.jpg" alt="Walkthrough by BV1GNCzzsEnb" width="100%" /></a><br/>
       <sub><a href="https://www.bilibili.com/video/BV1GNCzzsEnb/">BV1GNCzzsEnb</a></sub>
     </td>
     <td width="20%" align="center">
@@ -95,11 +97,28 @@ Characters people made with this repo. Names, sources, and thanks: **[创意工�
   </tr>
   <tr>
     <td width="20%" align="center">
-      <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./docs/workshop/bv1jechzqejp.jpg" alt="Gemini live2d by Viderkiher1124" width="100%" /></a><br/>
+      <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./docs/workshop/bv1jechzqejp.jpg" alt="Gemini by Viderkiher1124" width="100%" /></a><br/>
       <sub><a href="https://www.bilibili.com/video/BV1JECHzQEjp/">Viderkiher1124</a></sub>
+    </td>
+    <td width="20%" align="center">
+      <a href="https://www.bilibili.com/video/BV193CpzLEaZ/"><img src="./docs/workshop/bv193cpzleaz.jpg" alt="Sion (42-part) by 刀鸽" width="100%" /></a><br/>
+      <sub><a href="https://www.bilibili.com/video/BV193CpzLEaZ/">刀鸽</a></sub>
+    </td>
+    <td width="20%" align="center">
+      <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./docs/workshop/bv1z7chzpee9.jpg" alt="Starlight Witch by 梦凛Estrella" width="100%" /></a><br/>
+      <sub><a href="https://www.bilibili.com/video/BV1z7CHzpEe9/">梦凛Estrella</a></sub>
+    </td>
+    <td width="20%" align="center">
+      <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./docs/workshop/bv1hmcjzdeyg.jpg" alt="Dafeiyu WebGL2 by 奶茶味的香草" width="100%" /></a><br/>
+      <sub><a href="https://www.bilibili.com/video/BV1HMCJzDEyG/">奶茶味的香草</a></sub>
+    </td>
+    <td width="20%" align="center">
+      <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./docs/workshop/molinzzj-sunconure.jpg" alt="Sun Conure 2K by @Molinzzj" width="100%" /></a><br/>
+      <sub><a href="https://github.com/Molinzzj/langcore-live2d-studio">@Molinzzj</a></sub>
     </td>
   </tr>
 </table>
+<!-- WORKSHOP_GRID_END -->
 
 ---
 
@@ -211,10 +230,25 @@ Production deploys also run from GitHub Actions on a published **Release** (work
 
 ---
 
+## Core Contributors & Ecosystem
+
+Huge thanks to the community contributors shipping features, fixes, and docs to this repo:
+
+- **Desktop Pet & Document PiP Mini Stage**: [@78percent](https://github.com/78percent) (#37, #58)
+- **Native RGBA Layer Pipeline & Bust Physics**: [@r-earth-or](https://github.com/r-earth-or) (#57, #65)
+- **Gyroscope & Gravity Sensor Tracking**: [@monologue1555](https://github.com/monologue1555) (#67)
+- **Region Feedback for AI & Cursor-Anchored Zoom**: [@BEIzzI-awa](https://github.com/BEIzzI-awa) (#74)
+- **Independent Pupil Layers**: [@5tarry67](https://github.com/5tarry67) (#75)
+- **Dafeiyu 55-Part Pack & License Alignment**: [@2217173240](https://github.com/2217173240) (#28, #29, #30, #52)
+- **Windows Pack Check Fix & Sun Conure 2K Showcase**: [@Molinzzj](https://github.com/Molinzzj) (#62)
+- **Korean Contributing Guide**: [@HankGrimm](https://github.com/HankGrimm) (#76)
+
+---
+
 ## Links & Support
 
-- **LangCore Tech (语核科技官网)**: https://langcore.cn/?s=misaka
-- **Noumi (Global)**: https://noumi.ai/?s=misaka
+- **LangCore Tech (语核科技官网)**: https://langcore.cn/?s=misaka&utm_source=github&utm_medium=readme
+- **Noumi (Global)**: https://noumi.ai/?s=misaka&utm_source=github&utm_medium=readme
 - **Live Studio**: https://langcore-live2d-studio.togetherconsider.workers.dev
 - **Discussions**: https://github.com/Misakago/langcore-live2d-studio/discussions
 - **Issues** (bugs / remakes — required before a PR): https://github.com/Misakago/langcore-live2d-studio/issues

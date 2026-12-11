@@ -1,7 +1,16 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { useI18n } from '../i18n/translations';
+import { useI18n, type Locale } from '../i18n/translations';
 import { SLOT_COPY, WORKSHOP_DIALOG } from '../workshop/antigravityPrompt';
+import { DISCORD_URL, DiscordLogoIcon, QQ_GROUP_URL, QQLogoIcon } from './BrandLinkWithGuide';
+
+const HELP_CTA: Record<Locale, string> = {
+  'zh-CN': '进 QQ 群交流 / 求助',
+  'zh-TW': '進 QQ 群交流 / 求助',
+  en: 'Join Discord for help',
+  ja: 'Discord で相談する',
+  ko: 'Discord에서 질문하기',
+};
 
 interface AntigravityCopiedDialogProps {
   open: boolean;
@@ -16,6 +25,7 @@ export const AntigravityCopiedDialog: React.FC<AntigravityCopiedDialogProps> = (
 }) => {
   const { locale } = useI18n();
   const copy = variant === 'workshop' ? WORKSHOP_DIALOG[locale] : SLOT_COPY[locale];
+  const isChinese = locale === 'zh-CN' || locale === 'zh-TW';
   if (!open) return null;
 
   const host = document.getElementById('root') ?? document.body;
@@ -48,11 +58,24 @@ export const AntigravityCopiedDialog: React.FC<AntigravityCopiedDialogProps> = (
             {copy.dialogBody}
           </p>
         </div>
-        <div className="flex items-center justify-end">
+        <div className="flex items-center justify-between gap-2">
+          <a
+            href={isChinese ? QQ_GROUP_URL : DISCORD_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="md3-interactive inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-[11.5px] font-medium"
+            style={{
+              background: 'var(--md-sys-color-surface-container-high)',
+              color: 'var(--md-sys-color-on-surface)',
+            }}
+          >
+            {isChinese ? <QQLogoIcon className="w-3.5 h-3.5 shrink-0" /> : <DiscordLogoIcon className="w-3.5 h-3.5 shrink-0" />}
+            <span>{HELP_CTA[locale]}</span>
+          </a>
           <button
             type="button"
             onClick={onClose}
-            className="md3-interactive h-8 px-3 rounded-full text-[12px] font-medium cursor-pointer"
+            className="md3-interactive h-8 px-3.5 rounded-full text-[12px] font-medium cursor-pointer shrink-0"
             style={{
               background: 'var(--md-sys-color-primary)',
               color: 'var(--md-sys-color-on-primary)',
