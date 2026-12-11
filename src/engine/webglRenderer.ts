@@ -4,6 +4,7 @@ import {
   type Live2DPartMeta,
   type ParamId,
   type ParamValues,
+  type PartRect,
   type RenderOptions,
   type RigManifest,
 } from '../types/live2d';
@@ -1328,6 +1329,34 @@ export class Live2DWebGLRenderer {
     }
 
     this.activateRigEntry(newEntry, manifest);
+  }
+
+  /**
+   * Moves / resizes one loaded part in place (no texture reload): rebuilds its rest-pose grid from
+   * the stored UVs and re-roots its pivot. Used for live placement of user-attached accessories.
+   */
+  public updatePartGeometry(partId: string, bounds: PartRect, pivot: readonly [number, number]): boolean {
+    const part = this.partMap.get(partId);
+    if (!part) return false;
+    part.meta.bounds = { x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h };
+    part.meta.pivot = [pivot[0], pivot[1]];
+    part.rootX = pivot[0];
+    part.rootY = pivot[1];
+    const base = part.basePositions;
+    const uvs = part.uvs;
+    for (let i = 0; i < base.length; i += 2) {
+      base[i] = bounds.x + uvs[i] * bounds.w;
+      base[i + 1] = bounds.y + uvs[i + 1] * bounds.h;
+    }
+    part.bustAnchorX = bounds.x + bounds.w * 0.5;
+    part.bustAnchorY = bounds.y + bounds.h * 0.75;
+    // The part may have moved onto / off the chest; soft bust needs a refined mesh, so keep it rigid.
+    const bustMode = classifyBustMode(part.role, part.meta, this.manifest?.bust ?? null);
+    part.bustMode = bustMode === BustMode.SOFT ? BustMode.RIGID : bustMode;
+    part.needsDeform = true;
+    part.bufferDirty = true;
+    this.lastParamsValid = false;
+    return true;
   }
 
   public updatePartState(partStates: Record<string, { visible: boolean; opacity: number }>): void {

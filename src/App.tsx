@@ -116,6 +116,18 @@ import {
 import { GuestActorCanvas } from './stage/GuestActorCanvas';
 import type { GuestRuntimeRegistry } from './stage/guestRuntime';
 import { StageCastPanel } from './stage/StageCastPanel';
+import { AccessoryLibraryPanel } from './accessories/AccessoryLibraryPanel';
+import { filterLoadableAccessories } from './accessories/accessoryApi';
+import { ACCESSORY_COPY } from './accessories/accessoryI18n';
+import {
+  WORN_STORAGE_KEY,
+  accessoryPartGeometry,
+  accessoryPartId,
+  augmentRigManifest,
+  parseWorn,
+  serializeWorn,
+  type WornAccessory,
+} from './accessories/userAccessories';
 import { STAGE_COPY } from './stage/stageI18n';
 import { PetBridgeSocket, fetchPetStatus, requestClosePet, requestOpenPet, requestPetCommand, UNAVAILABLE_PET_STATUS } from './bridge/petBridgeClient';
 import type { PetBridgeMessage, PetCommandAction, PetRuntimeStatus, PetSyncState } from './types/petBridge';
@@ -384,6 +396,26 @@ function parseInitialQuery() {
   };
 }
 
+function loadStoredWornAccessories(): WornAccessory[] {
+  try {
+    return parseWorn(window.localStorage.getItem(WORN_STORAGE_KEY));
+  } catch {
+    return [];
+  }
+}
+
+/** Pushes each worn accessory's current position / size to the renderer without reloading the rig. */
+function applyAccessoryGeometry(
+  renderer: Live2DWebGLRenderer,
+  base: RigManifest,
+  worn: readonly WornAccessory[]
+): void {
+  for (const item of worn) {
+    const { bounds, pivot } = accessoryPartGeometry(base, item);
+    renderer.updatePartGeometry(accessoryPartId(item.anchor, item.key), bounds, pivot);
+  }
+}
+
 export function App() {
   const { locale, t } = useI18n();
   const onlineCount = useOnlineCount();
@@ -534,6 +566,17 @@ export function App() {
   const stageCastRef = useRef(stageCast);
   stageCastRef.current = stageCast;
   const [castPanelOpen, setCastPanelOpen] = useState(false);
+  const [accessoryPanelOpen, setAccessoryPanelOpen] = useState(false);
+  const [wornAccessories, setWornAccessories] = useState<WornAccessory[]>(loadStoredWornAccessories);
+  const wornAccessoriesRef = useRef(wornAccessories);
+  wornAccessoriesRef.current = wornAccessories;
+  /** The rig exactly as authored; `manifest` is this plus the user's worn accessories. */
+  const baseManifestRef = useRef<RigManifest | null>(null);
+  const manifestRef = useRef(manifest);
+  manifestRef.current = manifest;
+  const accessoryCopyRef = useRef(ACCESSORY_COPY[locale]);
+  accessoryCopyRef.current = ACCESSORY_COPY[locale];
+  const wornBlobUrlsRef = useRef<Set<string>>(new Set());
   const guestRuntimesRef = useLazyRef<GuestRuntimeRegistry>(() => new Map());
   const mainHeldParamsRef = useLazyRef(createDefaultParams);
   const mainScratchParamsRef = useLazyRef(createDefaultParams);
@@ -1033,8 +1076,18 @@ export function App() {
         const res = await fetch(pack.rigUrl);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const rawJson: unknown = await res.json();
-        const data = parseRigManifest(rawJson, pack.id);
+        const baseData = parseRigManifest(rawJson, pack.id);
+        // A deleted / hidden community accessory must never take the whole character down with it.
+        const wantedAccessories = wornAccessoriesRef.current;
+        const wearable = await filterLoadableAccessories(wantedAccessories);
         if (cancelled) return;
+        if (wearable.length !== wantedAccessories.length) {
+          const kept = new Set(wearable.map((w) => w.key));
+          const dropped = new Set(wantedAccessories.filter((w) => !kept.has(w.key)).map((w) => w.key));
+          setWornAccessories((prev) => prev.filter((w) => !dropped.has(w.key)));
+          showToast(accessoryCopyRef.current.expired);
+        }
+        const data = augmentRigManifest(baseData, wearable);
 
         const initialParts: Record<string, { visible: boolean; opacity: number }> = {};
         for (const p of data.parts) {
@@ -1052,9 +1105,11 @@ export function App() {
           await rendererRef.current.loadRig(data, pack.render);
           if (cancelled) return;
           rendererRef.current.updatePartState(initialParts);
+          applyAccessoryGeometry(rendererRef.current, baseData, wearable);
         }
 
         if (!cancelled) {
+          baseManifestRef.current = baseData;
           setManifest(data);
           setPartStates(initialParts);
           physicsRef.current.reset();
@@ -1073,7 +1128,85 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [contextRestoreTick, isObsMode, physicsRef, syncHistoryMeta, targetCharacterId]);
+  }, [contextRestoreTick, isObsMode, physicsRef, showToast, syncHistoryMeta, targetCharacterId]);
+
+  // Wear / take off user accessories on the loaded rig. Only a change of pictures rebuilds parts;
+  // moving or resizing is applied in place by the effect below.
+  const wornStructureKey = wornAccessories.map((w) => `${accessoryPartId(w.anchor, w.key)}@${w.src}`).join(',');
+  useEffect(() => {
+    const base = baseManifestRef.current;
+    const renderer = rendererRef.current;
+    if (!base || !renderer || shownCharacterId !== base.packId || targetCharacterId !== base.packId) return;
+    let cancelled = false;
+    const wanted = wornAccessoriesRef.current;
+    void (async () => {
+      const wearable = await filterLoadableAccessories(wanted);
+      if (cancelled) return;
+      if (wearable.length !== wanted.length) {
+        const kept = new Set(wearable.map((w) => w.key));
+        const dropped = new Set(wanted.filter((w) => !kept.has(w.key)).map((w) => w.key));
+        setWornAccessories((prev) => prev.filter((w) => !dropped.has(w.key)));
+        showToast(accessoryCopyRef.current.expired);
+        return;
+      }
+      const next = augmentRigManifest(base, wearable);
+      if (manifestRef.current?.contentHash === next.contentHash) return;
+      try {
+        await renderer.loadRig(next, getCharacterPack(base.packId).render);
+      } catch {
+        return;
+      }
+      if (
+        cancelled ||
+        rendererRef.current !== renderer ||
+        baseManifestRef.current !== base ||
+        targetCharacterIdRef.current !== base.packId
+      ) {
+        return;
+      }
+      const states: Record<string, { visible: boolean; opacity: number }> = {};
+      for (const p of next.parts) {
+        states[p.id] = partStatesRef.current[p.id] ?? { visible: p.visible, opacity: p.opacity };
+      }
+      renderer.updatePartState(states);
+      applyAccessoryGeometry(renderer, base, wornAccessoriesRef.current);
+      setManifest(next);
+      setPartStates(states);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [rendererRef, shownCharacterId, showToast, targetCharacterId, wornStructureKey]);
+
+  useEffect(() => {
+    const base = baseManifestRef.current;
+    if (base && rendererRef.current) applyAccessoryGeometry(rendererRef.current, base, wornAccessories);
+
+    // Local try-on drafts are blob URLs: free each one as soon as nothing wears it any more.
+    const live = new Set(wornAccessories.map((w) => w.src).filter((src) => src.startsWith('blob:')));
+    for (const url of wornBlobUrlsRef.current) {
+      if (!live.has(url)) URL.revokeObjectURL(url);
+    }
+    wornBlobUrlsRef.current = live;
+
+    if (!isObsMode) {
+      try {
+        window.localStorage.setItem(WORN_STORAGE_KEY, serializeWorn(wornAccessories));
+      } catch {
+        /* storage blocked: accessories last for this visit only */
+      }
+    }
+  }, [isObsMode, rendererRef, wornAccessories]);
+
+  // The OBS / stream window mirrors what the studio tab is wearing.
+  useEffect(() => {
+    if (!isObsMode) return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === WORN_STORAGE_KEY) setWornAccessories(parseWorn(e.newValue));
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [isObsMode]);
 
   useEffect(() => {
     rendererRef.current?.updatePartState(partStates);
@@ -2945,8 +3078,20 @@ export function App() {
   const handleChangeCast = useCallback((updater: (prev: StageCast) => StageCast) => {
     setStageCast(updater);
   }, []);
-  const handleToggleCastPanel = useCallback(() => setCastPanelOpen((v) => !v), []);
+  const handleToggleCastPanel = useCallback(() => {
+    setAccessoryPanelOpen(false);
+    setCastPanelOpen((v) => !v);
+  }, []);
   const handleCloseCastPanel = useCallback(() => setCastPanelOpen(false), []);
+  const handleToggleAccessoryPanel = useCallback(() => {
+    setCastPanelOpen(false);
+    setAccessoryPanelOpen((v) => !v);
+  }, []);
+  const handleCloseAccessoryPanel = useCallback(() => setAccessoryPanelOpen(false), []);
+  const handleChangeWornAccessories = useCallback(
+    (updater: (prev: WornAccessory[]) => WornAccessory[]) => setWornAccessories(updater),
+    []
+  );
   const handleGuestLoadError = useCallback(
     (message: string) => showToast(stageCopy.guestLoadFailed.replace('{msg}', message)),
     [showToast, stageCopy.guestLoadFailed]
@@ -3140,6 +3285,9 @@ export function App() {
             castOpen={castPanelOpen}
             castCount={stageCast.guests.length + 1}
             onToggleCast={handleToggleCastPanel}
+            accessoryOpen={accessoryPanelOpen}
+            accessoryCount={wornAccessories.length}
+            onToggleAccessories={handleToggleAccessoryPanel}
             onUploadBackground={handlePickBackground}
             onChangeRenderOptions={handleChangeRenderOptions}
             musicChoice={musicChoice}
@@ -3265,6 +3413,8 @@ export function App() {
           onUploadBackground={handlePickBackground}
           castCount={stageCast.guests.length + 1}
           onToggleCast={handleToggleCastPanel}
+          accessoryCount={wornAccessories.length}
+          onToggleAccessories={handleToggleAccessoryPanel}
           onChangeRenderOptions={handleChangeRenderOptions}
           musicChoice={musicChoice}
           hasCustomMusic={Boolean(customMusicUrl)}
@@ -3744,6 +3894,17 @@ export function App() {
         />
       )}
 
+      {!isObsMode && !chromeHidden && !petStatus.open && !holoCardOpen && (
+        <AccessoryLibraryPanel
+          open={accessoryPanelOpen}
+          onClose={handleCloseAccessoryPanel}
+          isMobile={isMobile}
+          worn={wornAccessories}
+          onChangeWorn={handleChangeWornAccessories}
+          onToast={showToast}
+        />
+      )}
+
       <input
         ref={backgroundFileRef}
         type="file"
@@ -3793,6 +3954,7 @@ export function App() {
           onChangeRenderOptions={handleChangeRenderOptions}
           onUploadBackground={handlePickBackground}
           onToggleCast={handleToggleCastPanel}
+          onToggleAccessories={handleToggleAccessoryPanel}
           musicChoice={musicChoice}
           hasCustomMusic={Boolean(customMusicUrl)}
           onChangeMusic={handleChangeMusic}

@@ -30,6 +30,7 @@ import {
   Video,
   Wind,
   X,
+  Ribbon,
 } from 'lucide-react';
 import {
   EXPRESSION_PRESETS,
@@ -44,6 +45,7 @@ import { CUBISM_EXPORT_COPY } from '../export/cubismPrompt';
 import { useStudioExtras } from './studioI18nExtras';
 import type { MusicChoice } from './OptionMenu';
 import { STAGE_COPY } from '../stage/stageI18n';
+import { ACCESSORY_COPY } from '../accessories/accessoryI18n';
 
 export interface CommandItem {
   id: string;
@@ -78,6 +80,7 @@ interface CommandPaletteProps {
   onChangeRenderOptions: (patch: Partial<RenderOptions>) => void;
   onUploadBackground: () => void;
   onToggleCast?: () => void;
+  onToggleAccessories?: () => void;
   musicChoice: MusicChoice;
   hasCustomMusic?: boolean;
   onChangeMusic: (choice: MusicChoice) => void;
@@ -163,6 +166,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
     onChangeRenderOptions,
     onUploadBackground,
     onToggleCast,
+    onToggleAccessories,
     musicChoice,
     hasCustomMusic = false,
     onChangeMusic,
@@ -394,6 +398,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
               },
             ]
           : []),
+        ...(onToggleAccessories
+          ? [
+              {
+                id: 'action-accessory-library',
+                group: 'actions' as const,
+                title: ACCESSORY_COPY[locale].title,
+                keywords: ACCESSORY_COPY[locale].paletteKeywords,
+                icon: <Ribbon className="w-4 h-4" />,
+                run: onToggleAccessories,
+              },
+            ]
+          : []),
         {
           id: 'action-bg-upload',
           group: 'actions',
@@ -598,6 +614,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = React.memo(
       partStates,
       backgroundStyle,
       onToggleCast,
+      onToggleAccessories,
       showMeshWireframe,
       t,
       theme,

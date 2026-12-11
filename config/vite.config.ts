@@ -5,6 +5,7 @@ import { vtsIphoneBridgePlugin } from '../scripts/vtsIphoneBridgePlugin.mjs';
 import { petBridgePlugin } from '../server/petBridgePlugin';
 import { presenceDevPlugin } from '../server/presenceDevPlugin';
 import { agentDriverPlugin } from '../server/agentDriverPlugin';
+import { accessoryLibraryDevPlugin } from '../server/accessoryLibraryDevPlugin';
 
 export default defineConfig({
   base: './',
@@ -15,6 +16,7 @@ export default defineConfig({
     petBridgePlugin(),
     presenceDevPlugin(),
     agentDriverPlugin(),
+    accessoryLibraryDevPlugin(),
   ],
   server: {
     port: 5173,

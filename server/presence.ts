@@ -1,4 +1,10 @@
 import { buildStarHistoryUpstreamUrl, STAR_HISTORY_CACHE_SEC, touchPresence } from './presenceCore';
+import {
+  ACCESSORY_API_PREFIX,
+  AccessoryLibraryStore,
+  handleAccessoryRequest,
+  type AccessorySql,
+} from './accessoryLibraryCore';
 
 interface PresenceStorage {
   get<T>(key: string): Promise<T | undefined>;
@@ -17,6 +23,14 @@ interface PresenceNamespace {
 interface PresenceEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
   PRESENCE: PresenceNamespace;
+  /** Community accessory library; the API answers 503 when a deployment leaves this binding out. */
+  ACCESSORIES?: PresenceNamespace;
+  /** Optional moderator secret (`wrangler secret put ACCESSORY_ADMIN_TOKEN`) that may delete any item. */
+  ACCESSORY_ADMIN_TOKEN?: string;
+}
+
+interface AccessoryLibraryState {
+  storage: { sql: AccessorySql };
 }
 
 const JSON_HEADERS = {
@@ -51,6 +65,36 @@ export class PresenceRoom {
     const count = touchPresence(sessions, id, Date.now());
     await this.state.storage.put('sessions', Object.fromEntries(sessions));
     return Response.json({ count }, { headers: JSON_HEADERS });
+  }
+}
+
+/**
+ * Single Durable Object holding the whole community accessory library in its SQLite storage
+ * (metadata + PNG bytes), so the feature needs no extra bucket or database to deploy.
+ */
+export class AccessoryLibrary {
+  private readonly store: AccessoryLibraryStore;
+  private readonly adminToken: string | undefined;
+
+  constructor(state: AccessoryLibraryState, env: PresenceEnv) {
+    const sql = state.storage.sql;
+    this.store = new AccessoryLibraryStore({
+      // Durable Object SQL takes BLOB parameters as ArrayBuffer.
+      exec: (query, ...bindings) =>
+        sql.exec(
+          query,
+          ...bindings.map((value) =>
+            value instanceof Uint8Array
+              ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength)
+              : value
+          )
+        ),
+    });
+    this.adminToken = env.ACCESSORY_ADMIN_TOKEN;
+  }
+
+  fetch(request: Request): Promise<Response> {
+    return handleAccessoryRequest(request, this.store, { now: Date.now(), adminToken: this.adminToken });
   }
 }
 
@@ -99,6 +143,12 @@ export default {
     }
     if (url.pathname === '/api/star-history') {
       return handleStarHistory(request, url);
+    }
+    if (url.pathname === ACCESSORY_API_PREFIX || url.pathname.startsWith(`${ACCESSORY_API_PREFIX}/`)) {
+      if (!env.ACCESSORIES) {
+        return Response.json({ error: 'unavailable' }, { status: 503, headers: JSON_HEADERS });
+      }
+      return env.ACCESSORIES.get(env.ACCESSORIES.idFromName('library')).fetch(request);
     }
     return env.ASSETS.fetch(request);
   },
