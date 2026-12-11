@@ -64,6 +64,8 @@ import { MiniStagePipView } from './components/MiniStagePipView';
 import { MobileStudioChrome, type MobileSheetId } from './components/MobileStudioChrome';
 import { WorkshopShelf } from './components/WorkshopShelf';
 import { CommandPalette } from './components/CommandPalette';
+import { CubismExportDialog, type CubismExportSummary } from './components/CubismExportDialog';
+import { CUBISM_EXPORT_COPY } from './export/cubismPrompt';
 import { ShortcutHelpModal } from './components/ShortcutHelpModal';
 import { StudioTour, TOUR_DONE_KEY } from './components/StudioTour';
 import { filterParamDefinitionsForCapabilities } from './components/studioPanelModel';
@@ -1991,6 +1993,42 @@ export function App() {
     showToast(t.toastExported);
   }, [activePack.id, liveParamsRef, manifest, physicsConfig, showToast, t.toastExported]);
 
+  const [cubismExportBusy, setCubismExportBusy] = useState(false);
+  const [cubismExportResult, setCubismExportResult] = useState<CubismExportSummary | null>(null);
+  const cubismExportBusyRef = useRef(false);
+
+  const handleExportCubism = useCallback(async () => {
+    if (!manifest || cubismExportBusyRef.current) return;
+    const copy = CUBISM_EXPORT_COPY[locale];
+    cubismExportBusyRef.current = true;
+    setCubismExportBusy(true);
+    showToast(copy.working);
+    try {
+      // Loaded on demand: the PSD / ZIP encoders are only needed for this action.
+      const { exportCubismPackage } = await import('./export/cubismExport');
+      const result = await exportCubismPackage({ manifest, characterName: manifest.modelName, locale });
+      const url = URL.createObjectURL(result.blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = result.filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setCubismExportResult({
+        prompt: result.prompt,
+        layerCount: result.layerCount,
+        expressionCount: result.expressionCount,
+      });
+    } catch (err) {
+      console.error('[cubism-export]', err);
+      showToast(`${copy.failed}: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      cubismExportBusyRef.current = false;
+      setCubismExportBusy(false);
+    }
+  }, [locale, manifest, showToast]);
+
+  const handleCloseCubismExport = useCallback(() => setCubismExportResult(null), []);
+
   const handleToggleInspector = useCallback(() => {
     setInspectorOpen((v) => !v);
   }, []);
@@ -2495,6 +2533,8 @@ export function App() {
             onChangePhysics={handleChangePhysics}
             onResetPhysics={handleResetPhysics}
             onExportRigJson={handleExportRigJson}
+            onExportCubism={handleExportCubism}
+            cubismExportBusy={cubismExportBusy}
           />
 
           <WorkshopShelf placement="desktop" />
@@ -2570,6 +2610,8 @@ export function App() {
           physicsConfig={physicsConfig}
           onChangePhysics={handleChangePhysics}
           onExportRigJson={handleExportRigJson}
+          onExportCubism={handleExportCubism}
+          cubismExportBusy={cubismExportBusy}
           onToggleChrome={handleToggleChrome}
         />
         </div>
@@ -2986,6 +3028,7 @@ export function App() {
           onToggleInspector={handleToggleInspector}
           inspectorOpen={inspectorOpen}
           onExportRigJson={handleExportRigJson}
+          onExportCubism={handleExportCubism}
           onUndo={handleUndo}
           onRedo={handleRedo}
           canUndo={historyMeta.canUndo}
@@ -3020,6 +3063,7 @@ export function App() {
 
       {/* Keyboard Shortcuts Reference Modal (?) */}
       {!isObsMode && <ShortcutHelpModal open={shortcutsOpen} onClose={handleCloseShortcuts} />}
+      {!isObsMode && <CubismExportDialog result={cubismExportResult} onClose={handleCloseCubismExport} />}
       {!isObsMode && !isMobile && (
         <StudioTour open={tourOpen} isMobile={false} onClose={handleCloseTour} />
       )}

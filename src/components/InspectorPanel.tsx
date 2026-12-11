@@ -28,6 +28,7 @@ import {
 } from '../types/live2d';
 import { StudioSlider } from './StudioSlider';
 import { useI18n } from '../i18n/translations';
+import { CUBISM_EXPORT_COPY } from '../export/cubismPrompt';
 import { PartPreviewModal } from './PartPreviewModal';
 import { SpeechPanel, useSpeechDict } from './SpeechPanel';
 import { useStudioExtras } from './studioI18nExtras';
@@ -58,6 +59,8 @@ interface InspectorPanelProps {
   onChangePhysics: (patch: Partial<PhysicsConfig>) => void;
   onResetPhysics: () => void;
   onExportRigJson: () => void;
+  onExportCubism: () => void;
+  cubismExportBusy: boolean;
 }
 
 const PARAM_GROUP_ORDER: ParamGroupId[] = ['head', 'eyes', 'mouth', 'brows', 'body', 'physics'];
@@ -214,6 +217,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
     onChangePhysics,
     onResetPhysics,
     onExportRigJson,
+    onExportCubism,
+    cubismExportBusy,
   }) => {
     const { locale, t, getPartLabel } = useI18n();
     const speechDict = useSpeechDict();
@@ -489,6 +494,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = React.memo(
                     >
                       <Download className="w-3 h-3" />
                       <span>{t.exportJson}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onExportCubism}
+                      disabled={cubismExportBusy}
+                      title={CUBISM_EXPORT_COPY[locale].buttonTitle}
+                      aria-label={CUBISM_EXPORT_COPY[locale].buttonTitle}
+                      className="md3-interactive flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer disabled:opacity-50 disabled:cursor-wait"
+                      style={{
+                        background: 'var(--md-sys-color-primary-container)',
+                        color: 'var(--md-sys-color-on-primary-container)',
+                      }}
+                    >
+                      <Layers className="w-3 h-3" />
+                      <span>{CUBISM_EXPORT_COPY[locale].button}</span>
                     </button>
                   </div>
                 </div>
