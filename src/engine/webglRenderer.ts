@@ -1817,9 +1817,9 @@ export class Live2DWebGLRenderer {
         }
         const collarTop = renderConfig.collarTop;
         if (collarTop !== undefined &&
-            (classified.role === PartRole.BODY_INNER || classified.role === PartRole.NECK_SHADOW)) {
-          // Rows every 3px through the neck, so the skin and its shade bend together
-          // and the collar's edge stays on the line it is pinned to.
+            classified.role === PartRole.BODY_INNER) {
+          // Rows every 3px through the neck, so the skin bends smoothly between the jaw
+          // and the collar, whose edge stays on the line it is pinned to.
           const cy = collarTop * manifest.canvasHeight;
           vBreaks = refineAxisBreaks(
             vBreaks ?? Array.from({ length: baseRows + 1 }, (_, i) => i / baseRows),
@@ -2238,6 +2238,59 @@ export class Live2DWebGLRenderer {
   }
 
   private faceProfileCache: { part: LoadedPart; span: number; profile: FaceProfile | null } | null = null;
+  private jawCache: { part: LoadedPart; ys: Float32Array } | null = null;
+
+  /** Canvas y of the face's lower edge at canvas x (rest pose), NaN past the face. */
+  private jawYAt(x: number): number {
+    let c = this.jawCache;
+    const part = this.partMap.get('face_base');
+    if (!part?.alpha) return NaN;
+    if (!c || c.part !== part) {
+      const { w, h, data } = part.alpha;
+      // Where each column's alpha falls through one half, to a fraction of a pixel, then
+      // smoothed: whole-pixel steps would show as a sawtooth along the shadow's edge.
+      let ys = new Float32Array(w).fill(NaN);
+      for (let i = 0; i < w; i++) {
+        for (let j = h - 1; j >= 0; j--) {
+          const a0 = data[j * w + i];
+          if (a0 > 127) {
+            const a1 = j + 1 < h ? data[(j + 1) * w + i] : 0;
+            ys[i] = j + 0.5 + (a0 - 127.5) / Math.max(1, a0 - a1);
+            break;
+          }
+        }
+      }
+      for (let pass = 0; pass < 2; pass++) {
+        const sm = new Float32Array(ys);
+        for (let i = 1; i + 1 < w; i++) {
+          if (ys[i - 1] === ys[i - 1] && ys[i + 1] === ys[i + 1]) {
+            sm[i] = (ys[i - 1] + 2 * ys[i] + ys[i + 1]) / 4;
+          }
+        }
+        ys = sm;
+      }
+      c = this.jawCache = { part, ys };
+    }
+    const b = part.meta.bounds, n = c.ys.length;
+    const f = ((x - b.x) / b.w) * n - 0.5;
+    const i0 = Math.floor(f);
+    if (i0 < 0 || i0 + 1 >= n) return NaN;
+    const t = f - i0;
+    return b.y + ((c.ys[i0] * (1 - t) + c.ys[i0 + 1] * t) / part.alpha.h) * b.h;
+  }
+
+  /** Where face_base draws its rest point (x, y) this frame (the FACE_BASE deform). */
+  private faceRestToLiveInPlace(x: number, y: number): void {
+    const face = this.partMap.get('face_base');
+    const b = face ? face.meta.bounds : { x: 0, y: 0, w: 1, h: 1 };
+    const u = (x - b.x) / b.w, v = (y - b.y) / b.h;
+    evalCubicWarpDeltaInto(u, v, this.faceWarpDx, this.faceWarpDy, this.warpOut);
+    const chinLock = 1 - Math.pow(Math.max(0, (v - 0.58) / 0.42), 1.5) * 0.68;
+    const role = this.skullRole;
+    this.skullRole = PartRole.FACE_BASE;
+    this.applyHeadTransformInPlace(x + this.warpOut[0], y + this.warpOut[1], 0.42 * chinLock, 0.36 * chinLock, 0.055);
+    this.skullRole = role;
+  }
 
   private faceProfileFor(manifest: RigManifest): FaceProfile | null {
     if (!this.skull.active) return null;
@@ -2952,10 +3005,19 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.NECK_SHADOW: {
-          // A collar-pinned neck carries its jaw shade like the skin under it, so the
-          // jaw slides over the shade as the head moves.
-          if (this.fCollarPinned) this.applyNeckDeformInPlace(x, y);
-          else this.applyNeckDeformInPlace(x + ax * 4.5, y - ay * 4.5);
+          const jawY = this.fCollarPinned ? this.jawYAt(x) : NaN;
+          if (jawY === jawY) {
+            // The jaw's cast shadow on a collar-pinned neck: each column hangs from the
+            // jaw point above it, so the shadow's edge stays parallel to the jawline as
+            // the head turns and tilts, and the jaw never uncovers its top.
+            const anchorY = jawY - 2;
+            this.faceRestToLiveInPlace(x, anchorY);
+            const below = y - anchorY;
+            x = this.tmpX - below * this.fSinHeadRoll;
+            y = this.tmpY + below * this.fCosHeadRoll;
+            break;
+          }
+          this.applyNeckDeformInPlace(x + ax * 4.5, y - ay * 4.5);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -3785,6 +3847,10 @@ export class Live2DWebGLRenderer {
           // multiplied by it, so it ends exactly as softly as the mask does (an iris at
           // the corner of the eye white has no stair steps along the cut).
           this.drawClipMask(maskPart, displayW, displayH);
+          // A collar-pinned neck's jaw shadow multiplies what it falls on, so it only
+          // darkens the skin, and the collar when the chin dips onto it.
+          const multiply = part.role === PartRole.NECK_SHADOW && this.fCollarPinned;
+          if (multiply) this.setBlend(true, gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA);
           this.drawPartMesh(
             part,
             part.liveOpacity,
@@ -3793,6 +3859,7 @@ export class Live2DWebGLRenderer {
             part.liveSparkleBoost,
             0
           );
+          if (multiply) this.setBlend(true, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
           this.endClip();
         }
       } else {
