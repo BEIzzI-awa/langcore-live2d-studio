@@ -1394,6 +1394,8 @@ export class Live2DWebGLRenderer {
   private fLiveNeckBaseX = 0;
   private fLiveNeckBaseY = 0;
   private fLiveBodyRollAtNeck = 0;
+  /** Share of the body's lean the neck takes back, keeping the head upright. */
+  private fNeckUpright = 0;
   private fNeckRoll = 0;
   private fNeckFollowX = 0;
   private fLiveHeadPivotX = 0;
@@ -2191,7 +2193,7 @@ export class Live2DWebGLRenderer {
     const bxLocal = this.tmpX;
     const byLocal = this.tmpY;
 
-    this.rotate2DInPlace(bxLocal, byLocal, 0, 0, this.fLiveBodyRollAtNeck);
+    this.rotate2DInPlace(bxLocal, byLocal, 0, 0, this.fLiveBodyRollAtNeck * (1 - this.fNeckUpright * smoothW));
     this.tmpX += this.fLiveNeckBaseX;
     this.tmpY += this.fLiveNeckBaseY;
     if (this.skull.active && !this.neckJoin) {
@@ -2258,6 +2260,10 @@ export class Live2DWebGLRenderer {
     const neckBaseUW = neckBaseUWRaw < 0 ? 0 : neckBaseUWRaw > 1.05 ? 1.05 : neckBaseUWRaw;
     const neckRollW = 0.32 + 0.68 * neckBaseUW;
     this.fLiveBodyRollAtNeck = this.fBzRad * 0.52 * (neckRollW < 1 ? neckRollW : 1);
+    // A leaning body carries the head along but does not tip it: the neck bends back
+    // so the head stays upright, and only the head's own tilt rolls it.
+    this.fNeckUpright = this.poseSpan ? 1 : 0;
+    const bodyRollAtHead = this.fLiveBodyRollAtNeck * (1 - this.fNeckUpright);
 
     // 2. Live Head Joint at top of neck (0.00px disconnect!)
     this.fNeckRoll = this.fAzRad * 0.32;
@@ -2271,11 +2277,11 @@ export class Live2DWebGLRenderer {
       this.fLiveNeckBaseY + neckVecY,
       this.fLiveNeckBaseX,
       this.fLiveNeckBaseY,
-      this.fLiveBodyRollAtNeck + this.fNeckRoll
+      bodyRollAtHead + this.fNeckRoll
     );
     this.fLiveHeadPivotX = this.tmpX;
     this.fLiveHeadPivotY = this.tmpY;
-    const totalHeadRoll = this.fLiveBodyRollAtNeck + this.fAzRad * (this.poseSpan ? 0.65 : 0.78);
+    const totalHeadRoll = bodyRollAtHead + this.fAzRad * (this.poseSpan ? 0.65 : 0.78);
     this.fCosHeadRoll = Math.cos(totalHeadRoll);
     this.fSinHeadRoll = Math.sin(totalHeadRoll);
 

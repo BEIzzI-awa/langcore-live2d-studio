@@ -1825,12 +1825,16 @@ export function App() {
         const cx = cursorSmoothRef.current.x;
         const cy = cursorSmoothRef.current.y;
 
+        // Tilt only toward a diagonal pointer, as the Cubism look-at does: a roll on a level
+        // turn swings the face's direction up, so a pointer level with the eyes would read
+        // as a glance upward to the side. Up-right tips the face up, down-right down.
+        const tilt = cx * cy;
         working.ParamAngleX = cx * 24;
         working.ParamAngleY = cy * 18;
-        working.ParamAngleZ = cx * -7.5;
+        working.ParamAngleZ = tilt * -7.5;
         working.ParamBodyAngleX = cx * 9.5;
         working.ParamBodyAngleY = cy * 4.5;
-        working.ParamBodyAngleZ = cx * -5.5;
+        working.ParamBodyAngleZ = tilt * -5.5;
         working.ParamEyeBallX = cx * 0.88;
         working.ParamEyeBallY = cy * 0.75;
         working.ParamArmL = -cx * 0.14 + cy * 0.08;
