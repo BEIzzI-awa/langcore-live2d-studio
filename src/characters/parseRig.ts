@@ -373,7 +373,7 @@ export function parseRigManifest(
     version,
     `${canvasWidth}x${canvasHeight}`,
     headPivot.join(','),
-    JSON.stringify(faceTurn ?? null),
+    ...(faceTurn ? [JSON.stringify(faceTurn)] : []),
     neckPivot.join(','),
     bust ? `${bust.left.join(',')}|${bust.right.join(',')}|${bust.radius.join(',')}|${bust.amount}` : 'nobust',
     parts.map((p) => `${p.id}:${p.zIndex}:${p.bounds.x},${p.bounds.y},${p.bounds.w},${p.bounds.h}:${p.pivot[0].toFixed(1)},${p.pivot[1].toFixed(1)}:${p.meshCols}x${p.meshRows}:${p.src}:${p.clipBy ?? ''}${p.grip ? `:${p.grip.part}@${p.grip.at.join(',')}` : ''}`).join('|'),

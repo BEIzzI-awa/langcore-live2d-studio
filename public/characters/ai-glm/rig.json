@@ -915,8 +915,5 @@
       "visible": true,
       "opacity": 1
     }
-  ],
-  "faceTurn": {
-    "chinHeight": 1.05
-  }
+  ]
 }

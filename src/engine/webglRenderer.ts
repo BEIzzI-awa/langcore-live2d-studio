@@ -4129,14 +4129,17 @@ export class Live2DWebGLRenderer {
       if (part.meta.clipBy) {
         const maskPart = this.partMap.get(part.meta.clipBy);
         if (maskPart && maskPart.meta.visible && maskPart.liveOpacity > 0.01) {
-          // The mask's coverage goes into a screen-sized texture and the clipped part is
-          // multiplied by it, so it ends exactly as softly as the mask does (an iris at
-          // the corner of the eye white has no stair steps along the cut).
-          this.drawClipMask(maskPart, displayW, displayH);
-          // A collar-pinned neck's jaw shadow multiplies what it falls on, so it only
-          // darkens the skin, and the collar when the chin dips onto it.
-          const multiply = part.role === PartRole.NECK_SHADOW && this.fCollarPinned;
-          if (multiply) this.setBlend(true, gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA);
+          if (!this.skull.active) {
+          this.setStencilTest(true);
+          gl.clear(gl.STENCIL_BUFFER_BIT);
+          this.setColorMask(false);
+          gl.stencilFunc(gl.ALWAYS, 1, 0xff);
+          gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+          this.drawPartMesh(maskPart, 1, 0, 0, 0, 2);
+
+          this.setColorMask(true);
+          gl.stencilFunc(gl.EQUAL, 1, 0xff);
+          gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
           this.drawPartMesh(
             part,
             part.liveOpacity,
@@ -4145,8 +4148,27 @@ export class Live2DWebGLRenderer {
             part.liveSparkleBoost,
             0
           );
-          if (multiply) this.setBlend(true, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-          this.endClip();
+          this.setStencilTest(false);
+          } else {
+            // The mask's coverage goes into a screen-sized texture and the clipped part is
+            // multiplied by it, so it ends exactly as softly as the mask does (an iris at
+            // the corner of the eye white has no stair steps along the cut).
+            this.drawClipMask(maskPart, displayW, displayH);
+            // A collar-pinned neck's jaw shadow multiplies what it falls on, so it only
+            // darkens the skin, and the collar when the chin dips onto it.
+            const multiply = part.role === PartRole.NECK_SHADOW && this.fCollarPinned;
+            if (multiply) this.setBlend(true, gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA);
+            this.drawPartMesh(
+              part,
+              part.liveOpacity,
+              part.liveLedGlow,
+              part.liveCheekBlush,
+              part.liveSparkleBoost,
+              0
+            );
+            if (multiply) this.setBlend(true, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+            this.endClip();
+          }
         }
       } else {
         this.drawPartMesh(
