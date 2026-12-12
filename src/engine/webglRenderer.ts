@@ -12,6 +12,7 @@ import type { RigBustConfig, EyeGazeConfig } from '../characters/types';
 import { resolveCanvasPixelCoords } from '../types/petBridge';
 import { evalBezierPath1D, evalCubicWarpDeltaInto } from './bezierWarp';
 import { applyGripOffsetInPlace, gripAxisBreaks, sampleGridInto, type GripGridMesh } from './gripBinding';
+import { HAIR_KEYFORMS, hairKeyformOffset, type HairKind } from './hairKeyforms';
 import {
   computeClosedEyeOpacity,
   computeStarryEyeOpacity,
@@ -183,18 +184,39 @@ const BODY_BACK_RISE = 0.10; // at full backward lean
 const BODY_PITCH_NECK = 0.04; // head against chest, at full lean either way
 const BODY_UPPER = 0.8; // part of the upper span, up from the hips, over which the lean builds
 
+// Vertical squeeze of the eyes about the eye line, per unit of pitch, after the reference
+// rig: looking up they hold their height, looking down the lids narrow them.
+const EYE_OPEN_UP = -0.016;
+const EYE_OPEN_DOWN = 0.111;
+// Added on a full turn, for the eye turning away and the one turning toward the viewer.
+const EYE_FAR_UP = 0.064;
+const EYE_FAR_DOWN = 0.075;
+const EYE_NEAR_DOWN = 0.032;
+
 // Width of a fully turned face relative to the front view. The turn foreshortens
 // linearly with the angle, the way a rig blends its front and side keyframes: half
 // way round the face is already half as narrowed, so even a small turn reads as one.
 const TURN_SQUEEZE = 0.717;
-// Half-width of the head's hair shell in span units, where it is level with the turn axis.
-const SHELL_HALF_WIDTH = 1.8;
+// How far above its root, in spans, a cat ear meets the crown it moves with.
+const CAT_EAR_SEAT = 0.5;
 
-/** Hair and headwear: the volume of the head around the face. */
-function isHeadVolume(role: PartRole): boolean {
-  return role === PartRole.HAIR_BANGS || role === PartRole.AHOGE || role === PartRole.CAT_EAR ||
-    role === PartRole.HEAD_FIN || role === PartRole.MAID_HEADDRESS || role === PartRole.PROP_HEAD ||
-    role === PartRole.BACK_HAIR_WARP || role === PartRole.HAIR_BACK_STRAND;
+/**
+ * Hair and headwear move by the reference rig's hair keyforms. Cat ears stand on the
+ * fringe's crown; other headwear follows the reference's headdress.
+ */
+function hairKindOf(role: PartRole): HairKind | null {
+  switch (role) {
+    case PartRole.HAIR_BANGS:
+    case PartRole.CAT_EAR: return 'bangs';
+    case PartRole.HAIR_SIDE: return 'side';
+    case PartRole.BACK_HAIR_WARP:
+    case PartRole.HAIR_BACK_STRAND: return 'back';
+    case PartRole.AHOGE:
+    case PartRole.HEAD_FIN:
+    case PartRole.MAID_HEADDRESS:
+    case PartRole.PROP_HEAD: return 'headwear';
+    default: return null;
+  }
 }
 
 interface AlphaMap { w: number; h: number; data: Uint8Array }
@@ -263,6 +285,22 @@ class SkullSurface {
   pivotU = 0;
   /** Sideways shift the neck gives the whole head, in span units. */
   neckU = 0;
+  /** Vertical shift the neck gives the whole head when it pitches, in span units. */
+  neckV = 0;
+  private readonly hair = { du: 0, dv: 0 };
+  /** Where a rigid part takes its offset, in span units; NaN to offset each point. */
+  private anchorU = NaN;
+  private anchorV = NaN;
+
+  /** Moves a rigid part as one piece with the hair at a canvas point, raised by lift spans. */
+  anchorAt(x: number, y: number, lift: number): void {
+    this.anchorU = ((x-this.cx)*this.c + (y-this.cy)*this.s)/this.size;
+    this.anchorV = (-(x-this.cx)*this.s + (y-this.cy)*this.c)/this.size - lift;
+  }
+
+  clearAnchor(): void {
+    this.anchorU = this.anchorV = NaN;
+  }
 
   /** Traces the front-view face outline row by row in the eye-line frame. */
   buildProfile(a: AlphaMap, b: { x: number; y: number; w: number; h: number }): FaceProfile | null {
@@ -358,7 +396,7 @@ class SkullSurface {
     const p = this.profile;
     // Blush is paint on the cheek: it narrows with the face instead of spilling past it.
     const faceRole = role === PartRole.FACE_BASE || role === PartRole.FACE_EXTRA || role === PartRole.BLUSH;
-    if (p && this.yaw && (faceRole || role === PartRole.EAR || role === PartRole.HAIR_SIDE)) {
+    if (p && this.yaw && (faceRole || role === PartRole.EAR)) {
       // Rotation alone slides a front-view face sideways. Reshape its outline row by
       // row into the turned silhouette and carry the interior along with each edge.
       const [l0, r0] = this.edgesAt(v);
@@ -399,15 +437,6 @@ class SkullSurface {
         corr *= (1 - this.smooth(outside / 0.6)) * (1 - this.smooth((v - p.bot) / 0.5));
       }
       du += corr;
-      if (role === PartRole.HAIR_SIDE) {
-        // Side locks reaching past the face belong to the head: past the far cheek they
-        // turn away with it, past the near cheek they stay where the head's outline is.
-        // Measured from the widest face edges, so the shift varies only across the lock.
-        const sg = Math.sign(yaw), a = Math.min(1, Math.abs(yaw));
-        const away = Math.max(0, sg > 0 ? u - p.right : p.left - u);
-        const toward = Math.max(0, sg > 0 ? p.left - u : u - p.right);
-        du -= sg * a * (0.4 * this.smooth(away / 1.0) + 0.25 * this.smooth(toward / 0.9));
-      }
     }
     this.x = x + (du*this.c-dv*this.s)*this.size;
     this.y = y + (du*this.s+dv*this.c)*this.size;
@@ -426,6 +455,18 @@ class SkullSurface {
   }
 
   private offset(u: number, v: number, role: PartRole, feature: boolean): void {
+    const kind = hairKindOf(role);
+    if (kind) {
+      if (!Number.isNaN(this.anchorU)) {
+        u = this.anchorU;
+        v = this.anchorV;
+      }
+      // Offsets are measured on the canvas; the neck has already carried the head.
+      hairKeyformOffset(HAIR_KEYFORMS[kind], u, v, this.yaw, this.pitch, this.hair);
+      this.du = this.hair.du - this.neckU;
+      this.dv = this.hair.dv - this.neckV;
+      return;
+    }
     const cap = 1-this.smooth((v+1.0)/0.85);
     const side = Math.min(1.24,Math.abs(u));
     const rim = this.smooth((side-0.56)/0.53);
@@ -443,52 +484,19 @@ class SkullSurface {
     } else if (role === PartRole.FACE_BASE || role === PartRole.FACE_EXTRA) {
       z = cheek;
       curvature = 0.6;
-    } else if (role === PartRole.HAIR_BANGS) {
-      z = 0.79 - 0.3*side*side;
-      curvature = 0.8;
-    } else if (role === PartRole.HAIR_SIDE) {
-      z = cheek - 0.27*this.smooth((v-0.44)/0.74);
-    } else if (role === PartRole.BACK_HAIR_WARP || role === PartRole.HAIR_BACK_STRAND) {
-      z = -0.19;
-    } else if (role === PartRole.CAT_EAR || role === PartRole.AHOGE) {
-      z = shell;
     } else if (role === PartRole.EAR) {
       z = cheek;
     } else {
       z = 0.39;
     }
-    // The turn swings the head about its vertical axis, so hair and headwear take their
-    // depth for it from a round shell (zYaw): the fringe in front of the forehead travels
-    // with the face, the crown and the rim stay put. Pitch keeps z and its cap, where the
-    // skull bends back over the eyes.
-    const volume = isHeadVolume(role);
-    let zYaw = z;
-    if (volume && role !== PartRole.BACK_HAIR_WARP && role !== PartRole.HAIR_BACK_STRAND) {
-      // Hair lies on a round shell: deepest in front of the forehead and level with
-      // the turn axis at the rim and on the crown, so the outline of the head holds.
-      const capYaw = 1-this.smooth((v+2.0)/1.0);
-      const front = role === PartRole.HAIR_BANGS ? 0.79 : 0.12;
-      // Eased to the rim: a hard spherical falloff shears the strands into creases.
-      const ring = 1-this.smooth(Math.abs(u)/SHELL_HALF_WIDTH);
-      zYaw = (front + (0.12-front)*capYaw)*ring;
-    }
     z += (shell-z)*cap;
     // Rotate around the skull, retaining volume at the silhouette.
     const h = v+0.34;
-    const dz = zYaw*this.cosY + h*this.sinY*0.24;
+    const dz = z*this.cosY + h*this.sinY*0.24;
     // Painted features foreshorten as a whole; only the face silhouette keeps its rim.
     const flatten = feature || role === PartRole.BLUSH ? 1
       : 0.42+0.58*curvature*(1-rim)*(1-cap);
-    let du: number;
-    if (volume) {
-      // The near side of the head turns into view and keeps its outline; only the far
-      // side, turning away, narrows. The face slides across the head, not the head
-      // across the shoulders.
-      const away = this.smooth((u*Math.sign(this.yaw)+0.6)/1.2);
-      du = u*(this.cosX-1)*away*0.65 + dz*this.sinX - this.neckU;
-    } else {
-      du = u*(this.cosX-1)*flatten + dz*this.sinX + this.pivotU;
-    }
+    let du = u*(this.cosX-1)*flatten + dz*this.sinX + this.pivotU;
     // Lean of the face's horizontal lines; positive lowers the side toward +u.
     const tilt = -this.sinX*(TILT_UP*Math.max(0, this.sinY) + TILT_DOWN*Math.max(0, -this.sinY));
     let dv = h*(this.cosY-1)*0.65 - z*this.sinY + tilt*u*0.74;
@@ -510,7 +518,15 @@ class SkullSurface {
         du += dz*this.sinX*(sway-1);
       }
       const center = lips ? this.mouth : nose ? this.mouth*0.5 : 0;
-      const foreshorten = (v-center)*(0.11*up*up + 0.095*down*down);
+      // The eyes keep their opening looking up and narrow looking down, as the lids close
+      // over the eyeball; the rest of the face foreshortens both ways. Turned, the far eye
+      // narrows looking up and keeps more of its opening looking down than the near one.
+      const eye = role >= PartRole.EYE_SCLERA && role <= PartRole.EYE_GENERIC;
+      const farEye = this.smooth((u*Math.sign(this.yaw) + 0.2)/0.4);
+      const turned = Math.min(1, Math.abs(this.yaw));
+      const eyeOpen = EYE_OPEN_UP*up + EYE_OPEN_DOWN*down
+        + turned*(farEye*(EYE_FAR_UP*up - EYE_FAR_DOWN*down) + (1-farEye)*EYE_NEAR_DOWN*down);
+      const foreshorten = (v-center)*(eye ? eyeOpen : 0.11*up*up + 0.095*down*down);
       // Preserve the contour of each eye; arc the entire eye line around the skull.
       const arc = Math.min(1,side*side);
       const rise = nose ? 0.16 : lips ? 0.145 : 0.125;
@@ -522,8 +538,7 @@ class SkullSurface {
       }
       du += turn*(nose ? 0.058 : lips ? 0.04 : 0.01);
       du -= u*(0.035*up*up + 0.018*down*down);
-    } else if (role === PartRole.FACE_BASE || role === PartRole.FACE_EXTRA ||
-               role === PartRole.EAR || role === PartRole.HAIR_SIDE) {
+    } else if (role === PartRole.FACE_BASE || role === PartRole.FACE_EXTRA || role === PartRole.EAR) {
       const cheekBand = this.smooth((v/depth+0.26)/0.70);
       const contour = this.smooth((v/depth-0.55)/0.45);
       const faceWeight = (1-cap)*(1-this.smooth((side-1.06)/0.34))
@@ -542,8 +557,16 @@ class SkullSurface {
       const far = this.smooth((u*Math.sign(turn) - 0.45)/0.5);
       const under = this.smooth((v/depth - 0.05)/0.3)*(1 - this.smooth((v/depth - 0.62)/0.3));
       du -= faceWeight*turn*far*(0.075*under - 0.03*(1 - this.smooth((v/depth + 0.1)/0.3)));
-    } else if (role === PartRole.HAIR_BANGS) {
-      dv += (1-cap)*(0.03*down-0.035*up);
+    }
+    if (role === PartRole.FACE_BASE || role === PartRole.FACE_EXTRA) {
+      // The top of the forehead lies under the fringe: it goes where the fringe goes,
+      // so it never shows past the crown.
+      const under = this.smooth((-0.95 - v)/0.65);
+      if (under > 0) {
+        hairKeyformOffset(HAIR_KEYFORMS.bangs, u, v, this.yaw, this.pitch, this.hair);
+        du += (this.hair.du - this.neckU - du)*under;
+        dv += (this.hair.dv - this.neckV - dv)*under;
+      }
     }
     this.du = du;
     this.dv = dv;
@@ -2298,6 +2321,9 @@ export class Live2DWebGLRenderer {
     const neckLenScale = 1 + this.fAy * (this.skull.active ? 0.08 : 0.14);
     const neckVecX = this.fHeadBase0X - this.fNeckBase0X + this.fNeckFollowX;
     const neckVecY = (this.fHeadBase0Y - this.fNeckBase0Y) * neckLenScale;
+    // Looking up lifts the shoulders and lengthens the neck; both raise the head's pivot.
+    this.skull.neckV = this.poseSpan
+      ? ((this.fHeadBase0Y - this.fNeckBase0Y) * (neckLenScale - 1) - this.shoulderLift) / this.poseSpan : 0;
     this.rotate2DInPlace(
       this.fLiveNeckBaseX + neckVecX,
       this.fLiveNeckBaseY + neckVecY,
@@ -2945,7 +2971,11 @@ export class Live2DWebGLRenderer {
           this.rotate2DInPlace(x, y, finRootX, finRootY, perk * flex);
           x = finRootX + (this.tmpX - finRootX) * (1 + ax * sideSign * 0.09);
           y = this.tmpY;
+          // A headband ear is stiff: it moves as one piece with the hair it stands on, at
+          // the crown just above its root, instead of shearing across the turning fringe.
+          if (this.skull.active && role === PartRole.CAT_EAR) this.skull.anchorAt(finRootX, finRootY, CAT_EAR_SEAT);
           this.applyHeadTransformInPlace(x, y, -0.14, 0.1, 0.05);
+          this.skull.clearAnchor();
           x = this.tmpX;
           y = this.tmpY;
           break;
