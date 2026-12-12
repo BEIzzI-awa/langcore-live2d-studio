@@ -172,6 +172,17 @@ const MOUTH_SWAY = [1.08, 1.04, 0.99, 0.93, 0.875] as const;
 const TILT_UP = 0.154;
 const TILT_DOWN = 0.906;
 
+// How the upper body of a shoulder rig follows the body angles, in eye spans, measured
+// on the reference rig. A sideways lean swings it about half as far as the generic rig
+// does and sinks it a little; leaning forward it sinks like a bow while leaning back
+// barely lifts it, and the chest moves a little further than the head above it.
+const BODY_ROLL_SWING = 0.54;
+const BODY_ROLL_SINK = 0.0041; // per degree of sideways lean
+const BODY_BOW_SINK = 0.43; // at full forward lean
+const BODY_BACK_RISE = 0.10; // at full backward lean
+const BODY_PITCH_NECK = 0.04; // head against chest, at full lean either way
+const BODY_UPPER = 0.8; // part of the upper span, up from the hips, over which the lean builds
+
 // Width of a fully turned face relative to the front view. The turn foreshortens
 // linearly with the angle, the way a rig blends its front and side keyframes: half
 // way round the face is already half as narrowed, so even a small turn reads as one.
@@ -1403,6 +1414,8 @@ export class Live2DWebGLRenderer {
   private fLiveBodyRollAtNeck = 0;
   /** Share of the body's lean the neck takes back, keeping the head upright. */
   private fNeckUpright = 0;
+  /** Height of the head over the chest that a forward or back lean adds, in px. */
+  private fNeckPitchY = 0;
   private fNeckRoll = 0;
   private fNeckFollowX = 0;
   private fLiveHeadPivotX = 0;
@@ -2087,9 +2100,15 @@ export class Live2DWebGLRenderer {
     }
     // A body turn swings the torso under the neck; it does not carry the head sideways.
     let nx = xIn + this.fBx * 16 * uw * depthParallax * (1 - chest);
+    let lift = this.fBy * 8.5 * uw;
+    if (this.poseSpan) {
+      const t = Math.min(1, uw / BODY_UPPER), upper = t * t * (3 - 2 * t);
+      lift = this.poseSpan * upper * (BODY_BACK_RISE * Math.max(0, this.fBy)
+        - BODY_BOW_SINK * Math.max(0, -this.fBy) - BODY_ROLL_SINK * Math.abs(this.fBzRad) * 180 / Math.PI);
+    }
     let ny =
       yIn -
-      this.fBy * 8.5 * uw * depthParallax -
+      lift * depthParallax -
       (applyBreathLift ? this.fBreath * 7.2 * uw : 0);
     nx = this.fBodyPivotX + (nx - this.fBodyPivotX) * (1 - Math.abs(this.fBx) * 0.05 * uw);
     if (this.poseSpan) {
@@ -2099,7 +2118,7 @@ export class Live2DWebGLRenderer {
       ny += chest * (this.shoulderSlope * lateral - this.shoulderLift);
     }
     const uwRoll = 0.32 + 0.68 * uw;
-    const rollTheta = this.fBzRad * 0.52 * (uwRoll < 1 ? uwRoll : 1);
+    const rollTheta = this.fBzRad * 0.52 * (uwRoll < 1 ? uwRoll : 1) * (this.poseSpan ? BODY_ROLL_SWING : 1);
     this.rotate2DInPlace(nx, ny, this.fBodyPivotX, this.fBodyPivotY, rollTheta);
   }
 
@@ -2202,7 +2221,7 @@ export class Live2DWebGLRenderer {
 
     this.rotate2DInPlace(bxLocal, byLocal, 0, 0, this.fLiveBodyRollAtNeck * (1 - this.fNeckUpright * smoothW));
     this.tmpX += this.fLiveNeckBaseX;
-    this.tmpY += this.fLiveNeckBaseY;
+    this.tmpY += this.fLiveNeckBaseY + this.fNeckPitchY * smoothW;
     if (this.skull.active && !this.neckJoin) {
       // Carry the hidden upper neck beneath the jaw, pinning the collar.
       const overlap = Math.max(0, Math.min(1, (this.fNeckCollarY-yIn)/(this.poseSpan*0.72)));
@@ -2266,7 +2285,7 @@ export class Live2DWebGLRenderer {
     const neckBaseUWRaw = (this.fBodyPivotY - this.fNeckBase0Y) / this.fUpperSpan;
     const neckBaseUW = neckBaseUWRaw < 0 ? 0 : neckBaseUWRaw > 1.05 ? 1.05 : neckBaseUWRaw;
     const neckRollW = 0.32 + 0.68 * neckBaseUW;
-    this.fLiveBodyRollAtNeck = this.fBzRad * 0.52 * (neckRollW < 1 ? neckRollW : 1);
+    this.fLiveBodyRollAtNeck = this.fBzRad * 0.52 * (neckRollW < 1 ? neckRollW : 1) * (this.poseSpan ? BODY_ROLL_SWING : 1);
     // A leaning body carries the head along but does not tip it: the neck bends back
     // so the head stays upright, and only the head's own tilt rolls it.
     this.fNeckUpright = this.poseSpan ? 1 : 0;
@@ -2286,8 +2305,9 @@ export class Live2DWebGLRenderer {
       this.fLiveNeckBaseY,
       bodyRollAtHead + this.fNeckRoll
     );
+    this.fNeckPitchY = this.poseSpan * BODY_PITCH_NECK * this.fBy;
     this.fLiveHeadPivotX = this.tmpX;
-    this.fLiveHeadPivotY = this.tmpY;
+    this.fLiveHeadPivotY = this.tmpY + this.fNeckPitchY;
     const totalHeadRoll = bodyRollAtHead + this.fAzRad * (this.poseSpan ? 0.65 : 0.78);
     this.fCosHeadRoll = Math.cos(totalHeadRoll);
     this.fSinHeadRoll = Math.sin(totalHeadRoll);
@@ -2809,7 +2829,7 @@ export class Live2DWebGLRenderer {
           const shUwRaw = (this.fBodyPivotY - armShY) / this.fUpperSpan;
           const shUw = shUwRaw < 0 ? 0 : shUwRaw > 1.05 ? 1.05 : shUwRaw;
           const shRollW = 0.32 + 0.68 * shUw;
-          const shRoll = bzRad * 0.52 * (shRollW < 1 ? shRollW : 1);
+          const shRoll = bzRad * 0.52 * (shRollW < 1 ? shRollW : 1) * (this.poseSpan ? BODY_ROLL_SWING : 1);
           this.rotate2DInPlace(armLocalX, armLocalY, 0, 0, shRoll);
           x = liveShX + this.tmpX;
           y = liveShY + this.tmpY;
