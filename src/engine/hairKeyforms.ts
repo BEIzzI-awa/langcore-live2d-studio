@@ -4,6 +4,11 @@
 // midpoint of the eyes), sampled on a grid over the head. Fitted to the visible mesh of
 // the reference at its ±30° keys and smoothed where it has no hair; regenerate from the
 // rig rather than edit by hand.
+//
+// The fringe is the exception for a level turn. The reference splits its fringe into
+// overlapping strands, so its measured field crowds the middle strands while the outer ones
+// stay put; on a fringe painted as one layer that reads as a sheet folding. Here it turns
+// as the front of a dome instead, keeping the reference's shift at the middle.
 
 export type HairKind = 'bangs' | 'side' | 'back' | 'headwear';
 
@@ -18,6 +23,27 @@ export interface HairKeyforms {
   readonly turnUpV: readonly number[];
   readonly turnDownU: readonly number[];
   readonly turnDownV: readonly number[];
+  /** Replaces the level turn: the hair turns as the front of a dome. */
+  readonly dome?: HairDome;
+}
+
+/**
+ * The front of an ellipsoid turned fully toward +u, seen from the front. Each row is a slice
+ * as wide as the outline of the dome at that height, so the middle of the fringe moves as one
+ * piece and only the edge it turns toward crowds, while the edge it turns from draws in.
+ */
+export interface HairDome {
+  /** Half-width of the outline at and below the equator, in spans. */
+  readonly width: number;
+  /** v of the top of the dome and of its widest row. */
+  readonly top: number;
+  readonly equator: number;
+  /** From tipV down to tipEnd the turn eases to tipKeep of itself: the tips hang over the eyes. */
+  readonly tipV: number;
+  readonly tipEnd: number;
+  readonly tipKeep: number;
+  /** Shift across a row, in half-widths of the row, at evenly spaced points from edge to edge. */
+  readonly profile: readonly number[];
 }
 
 const U0 = -2.4;
@@ -35,19 +61,34 @@ function sample(f: readonly number[], cols: number, x: number, y: number): numbe
   return ((f[k] * (1 - a) + f[k + 1] * a) * (1 - b) + (f[k + cols] * (1 - a) + f[k + cols + 1] * a) * b) / 100;
 }
 
+/** du of a point at (u, v) for a full level turn toward +u. */
+function domeTurn(d: HairDome, u: number, v: number): number {
+  const e = Math.min(1, Math.max(0, (d.equator - v) / (d.equator - d.top)));
+  const a = d.width * Math.sqrt(Math.max(0.0025, 1 - e * e));
+  const n = d.profile.length - 1;
+  const f = (Math.max(-1, Math.min(1, u / a)) + 1) / 2 * n;
+  const i = Math.min(n - 1, Math.floor(f));
+  const x = d.profile[i] + (d.profile[i + 1] - d.profile[i]) * (f - i);
+  const tip = Math.min(1, Math.max(0, (v - d.tipV) / (d.tipEnd - d.tipV)));
+  return a * x * (1 - (1 - d.tipKeep) * tip);
+}
+
 /**
  * Offset of a hair point at (u, v) for a turn (yaw, -1..1, positive toward +u) and pitch
  * (-1..1, positive looking up), in spans. The keyforms blend linearly between the level
  * front, the full turn, the full pitch and both, like a warp deformer keyed on the two angles.
+ * onLimb turns the point with the edge of a dome on its side, as something standing on it.
  */
 export function hairKeyformOffset(k: HairKeyforms, u: number, v: number, yaw: number, pitch: number,
-    out: { du: number; dv: number }): void {
+    out: { du: number; dv: number }, onLimb = false): void {
   const t = Math.min(1, Math.abs(yaw)), sg = yaw < 0 ? -1 : 1;
   const p = Math.min(1, Math.abs(pitch)), up = pitch >= 0;
   const x = (u * sg - U0) / STEP, y = (v - V0) / STEP, xs = Math.abs(u) / STEP;
-  const level = sample(k.turn, NU, x, y);
+  const measured = sample(k.turn, NU, x, y);
+  const level = k.dome ? domeTurn(k.dome, onLimb ? Math.sign(u * sg) * 1e3 : u * sg, v) : measured;
   const pitched = sample(up ? k.up : k.down, HALF, xs, y);
-  const bothU = sample(up ? k.turnUpU : k.turnDownU, NU, x, y);
+  // A dome keeps what pitch adds to the measured turn.
+  const bothU = sample(up ? k.turnUpU : k.turnDownU, NU, x, y) - measured + level;
   const bothV = sample(up ? k.turnUpV : k.turnDownV, NU, x, y);
   out.du = sg * t * ((1 - p) * level + p * bothU);
   out.dv = (1 - t) * p * pitched + t * p * bothV;
@@ -56,8 +97,8 @@ export function hairKeyformOffset(k: HairKeyforms, u: number, v: number, yaw: nu
 export const HAIR_KEYFORMS: Readonly<Record<HairKind, HairKeyforms>> = {
   bangs: {
     turn: [
-     -14,  -14,  -14,  -14,  -14,  -14,  -15,  -19,  -19,  -19,  -19,  -19,  -19,
-     -14,  -14,  -14,  -14,  -14,  -14,  -15,  -19,  -19,  -19,  -19,  -19,  -19,
+       2,    2,    2,    2,    2,    4,    5,    2,    0,    0,    0,    0,    0,
+       7,    7,    7,    7,    7,   13,   14,    7,   -1,   -1,   -1,   -1,   -1,
       11,   11,   11,   11,   11,   22,   23,   12,   -2,   -2,   -2,   -2,   -2,
       18,   18,   18,   18,   37,   56,   64,   44,   17,   -9,   -9,   -9,   -9,
       33,   33,   33,   33,   59,   76,   82,   61,   29,   -3,   -3,   -3,   -3,
@@ -69,8 +110,8 @@ export const HAIR_KEYFORMS: Readonly<Record<HairKind, HairKeyforms>> = {
       55,   55,   55,   55,   55,   55,   55,   36,   18,   18,   18,   18,   18,
     ],
     up: [
-       9,   11,   11,   11,   11,   11,   11,
-       9,   11,   11,   11,   11,   11,   11,
+      -1,    0,    1,    1,    1,    1,    1,
+      -3,   -1,    4,    4,    4,    4,    4,
       -4,   -1,    6,    6,    6,    6,    6,
      -19,  -13,   -2,   12,   12,   12,   12,
      -30,  -22,   -7,   11,   11,   11,   11,
@@ -82,8 +123,8 @@ export const HAIR_KEYFORMS: Readonly<Record<HairKind, HairKeyforms>> = {
      -18,  -18,  -13,  -13,  -13,  -13,  -13,
     ],
     down: [
-      26,   25,   25,   25,   25,   25,   25,
-      26,   25,   25,   25,   25,   25,   25,
+      31,   29,   27,   27,   27,   27,   27,
+      31,   29,   27,   27,   27,   27,   27,
       31,   29,   27,   27,   27,   27,   27,
       36,   34,   30,   26,   26,   26,   26,
       40,   37,   31,   26,   26,   26,   26,
@@ -95,8 +136,8 @@ export const HAIR_KEYFORMS: Readonly<Record<HairKind, HairKeyforms>> = {
       23,   23,   21,   21,   21,   21,   21,
     ],
     turnUpU: [
-     -68,  -68,  -68,  -68,  -68,  -68,  -63,  -60,  -60,  -60,  -60,  -60,  -60,
-     -68,  -68,  -68,  -68,  -68,  -68,  -63,  -60,  -60,  -60,  -60,  -60,  -60,
+     -50,  -50,  -50,  -50,  -50,  -43,  -38,  -35,  -34,  -34,  -34,  -34,  -34,
+     -46,  -46,  -46,  -46,  -46,  -34,  -28,  -30,  -35,  -35,  -35,  -35,  -35,
      -41,  -41,  -41,  -41,  -41,  -25,  -19,  -25,  -35,  -35,  -35,  -35,  -35,
      -30,  -30,  -30,  -30,   -8,   17,   27,    9,  -15,  -38,  -38,  -38,  -38,
       -5,   -5,   -5,   -5,   22,   43,   48,   28,   -2,  -31,  -31,  -31,  -31,
@@ -108,8 +149,8 @@ export const HAIR_KEYFORMS: Readonly<Record<HairKind, HairKeyforms>> = {
       54,   54,   54,   54,   54,   51,   51,   29,   11,   11,   11,   11,   11,
     ],
     turnUpV: [
-      30,   30,   30,   30,   30,   30,   23,   20,   20,   20,   20,   20,   20,
-      30,   30,   30,   30,   30,   30,   23,   20,   20,   20,   20,   20,   20,
+      25,   25,   25,   25,   25,   13,    4,    4,   10,   10,   10,   10,   10,
+      25,   25,   25,   25,   25,   13,    4,    4,   10,   10,   10,   10,   10,
       25,   25,   25,   25,   25,   13,    4,    4,   10,   10,   10,   10,   10,
       30,   30,   30,   30,   11,   -6,  -15,   -9,    1,   12,   12,   12,   12,
       23,   23,   23,   23,   -1,  -20,  -27,  -18,   -6,    7,    7,    7,    7,
@@ -121,8 +162,8 @@ export const HAIR_KEYFORMS: Readonly<Record<HairKind, HairKeyforms>> = {
       -8,   -8,   -8,   -8,   -8,  -18,  -18,  -28,  -28,  -28,  -28,  -28,  -28,
     ],
     turnDownU: [
-      -6,   -6,   -6,   -6,   -6,   -6,   -5,   -8,   -8,   -8,   -8,   -8,   -8,
-      -6,   -6,   -6,   -6,   -6,   -6,   -5,   -8,   -8,   -8,   -8,   -8,   -8,
+       8,    8,    8,    8,    8,   12,   13,   11,    8,    8,    8,    8,    8,
+      12,   12,   12,   12,   12,   20,   23,   16,    7,    7,    7,    7,    7,
       17,   17,   17,   17,   17,   29,   32,   21,    7,    7,    7,    7,    7,
       20,   20,   20,   20,   41,   64,   72,   51,   23,   -2,   -2,   -2,   -2,
       35,   35,   35,   35,   63,   84,   88,   67,   34,    2,    2,    2,    2,
@@ -134,8 +175,8 @@ export const HAIR_KEYFORMS: Readonly<Record<HairKind, HairKeyforms>> = {
       57,   57,   57,   57,   57,   57,   57,   39,   21,   21,   21,   21,   21,
     ],
     turnDownV: [
-      37,   37,   37,   37,   37,   37,   35,   32,   32,   32,   32,   32,   32,
-      37,   37,   37,   37,   37,   37,   35,   32,   32,   32,   32,   32,   32,
+      40,   40,   40,   40,   40,   38,   35,   30,   24,   24,   24,   24,   24,
+      40,   40,   40,   40,   40,   38,   35,   30,   24,   24,   24,   24,   24,
       40,   40,   40,   40,   40,   38,   35,   30,   24,   24,   24,   24,   24,
       42,   42,   42,   42,   41,   40,   34,   27,   21,   16,   16,   16,   16,
       41,   41,   41,   41,   42,   42,   33,   24,   18,   14,   14,   14,   14,
@@ -146,6 +187,11 @@ export const HAIR_KEYFORMS: Readonly<Record<HairKind, HairKeyforms>> = {
       28,   28,   28,   28,   28,   25,   25,   16,   11,   11,   11,   11,   11,
       28,   28,   28,   28,   28,   25,   25,   16,   11,   11,   11,   11,   11,
     ],
+    dome: {
+      width: 1.42, top: -2.15, equator: -0.47,
+      tipV: -0.4, tipEnd: 0.4, tipKeep: 0.76,
+      profile: [0.346, 0.376, 0.406, 0.436, 0.465, 0.492, 0.516, 0.536, 0.553, 0.567, 0.578, 0.587, 0.594, 0.600, 0.603, 0.605, 0.605, 0.603, 0.600, 0.596, 0.590, 0.583, 0.574, 0.563, 0.551, 0.538, 0.523, 0.506, 0.487, 0.467, 0.444, 0.419, 0.392, 0.362, 0.328, 0.292, 0.252, 0.210, 0.168, 0.125, 0.083],
+    },
   },
   side: {
     turn: [

@@ -457,12 +457,15 @@ class SkullSurface {
   private offset(u: number, v: number, role: PartRole, feature: boolean): void {
     const kind = hairKindOf(role);
     if (kind) {
-      if (!Number.isNaN(this.anchorU)) {
+      const anchored = !Number.isNaN(this.anchorU);
+      if (anchored) {
         u = this.anchorU;
         v = this.anchorV;
       }
-      // Offsets are measured on the canvas; the neck has already carried the head.
-      hairKeyformOffset(HAIR_KEYFORMS[kind], u, v, this.yaw, this.pitch, this.hair);
+      // Offsets are measured on the canvas; the neck has already carried the head. An anchored
+      // part stands on the edge of the crown: its band runs down the side of the head, so
+      // turning it with the middle of the crown would swing that band out past the fringe.
+      hairKeyformOffset(HAIR_KEYFORMS[kind], u, v, this.yaw, this.pitch, this.hair, anchored);
       this.du = this.hair.du - this.neckU;
       this.dv = this.hair.dv - this.neckV;
       return;
