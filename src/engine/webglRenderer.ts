@@ -101,6 +101,9 @@ const CHIN_HEIGHT: Readonly<Record<string, number>> = {
   'ai-mistral':1.03, 'ai-seed':1.05,
 };
 
+// Head yaw at ParamAngleX = 30. The far eye of reference rigs keeps about half its width.
+const TURN_RAD = 0.66;
+
 class SkullSurface {
   chin = 1;
   mouth = 0.6;
@@ -136,7 +139,7 @@ class SkullSurface {
     this.eyeAngle = angle;
     this.yaw = yaw;
     this.pitch = pitch;
-    const turn = yaw * 0.43, lift = pitch * 0.295;
+    const turn = yaw * TURN_RAD, lift = pitch * 0.295;
     this.sinX = Math.sin(turn);
     this.cosX = Math.cos(turn);
     this.sinY = Math.sin(lift);
@@ -166,7 +169,7 @@ class SkullSurface {
     let z = temple;
     let curvature = 0;
     if (feature || role === PartRole.BLUSH) {
-      z = 0.90 - 0.42*side*side - 0.12*jaw + (role === PartRole.NOSE ? 0.11 : 0);
+      z = 0.90 - 0.37*side*side - 0.12*jaw + (role === PartRole.NOSE ? 0.11 : 0);
       curvature = 1;
     } else if (role === PartRole.FACE_BASE || role === PartRole.FACE_EXTRA) {
       z = cheek;
@@ -189,7 +192,10 @@ class SkullSurface {
     // Rotate around the skull, retaining volume at the silhouette.
     const h = v+0.34;
     const dz = z*this.cosY + h*this.sinY*0.24;
-    let du = u*(this.cosX-1)*(0.32+0.68*curvature*(1-rim)*(1-cap)) + dz*this.sinX;
+    // Painted features foreshorten as a whole; only the face silhouette keeps its rim.
+    const flatten = feature || role === PartRole.BLUSH ? 1
+      : 0.32+0.68*curvature*(1-rim)*(1-cap);
+    let du = u*(this.cosX-1)*flatten + dz*this.sinX;
     let dv = h*(this.cosY-1)*0.65 - z*this.sinY
       + this.sinY * this.sinX * u * 0.43;
     // Correct the silhouette separately from the rotation of the visible features.
@@ -205,7 +211,7 @@ class SkullSurface {
       const foreshorten = (v-center)*(0.11*up*up + 0.095*down*down);
       // Preserve the contour of each eye; arc the entire eye line around the skull.
       const arc = Math.min(1,side*side);
-      const rise = nose ? 0.35 : lips ? 0.315 : 0.295;
+      const rise = nose ? 0.22 : lips ? 0.165 : 0.20;
       const fall = nose ? 0.245 : lips ? 0.155 : 0.265;
       dv = depth*((fall - 0.066*arc)*down - (rise - 0.095*arc)*up)
            - foreshorten + cross;
@@ -220,15 +226,13 @@ class SkullSurface {
       const contour = this.smooth((v/depth-0.55)/0.45);
       const faceWeight = (1-cap)*(1-this.smooth((side-1.06)/0.34))
          *(1-this.smooth((v/depth-0.96)/0.42));
-      const jawY = depth*(down*(0.17-0.137*lower) - up*(0.235-0.043*lower))
+      // Looking up, the chin stays nearly put while the features rise, so the
+      // mouth-to-chin span opens; the lower jaw widens slightly instead of the cheeks.
+      const jawY = depth*(down*(0.17-0.137*lower) - up*(0.20-0.21*lower))
                     * (1-0.8*rim) + cross;
       dv += faceWeight*(jawY-dv);
-      du += faceWeight*(u*cheekBand*(0.063*up-0.063*down)
+      du += faceWeight*(u*(0.03*up*contour - 0.063*down*cheekBand)
            + turn*(0.085*contour-0.038*rim));
-      // Lift the point of the chin relative to the corners when looking upward.
-      dv -= faceWeight*up*depth*(0.045*contour +
-          0.052*this.smooth((v/depth-0.72)/0.28)*(1-this.smooth(side/0.44)));
-      dv += faceWeight*up*depth*0.032*cheekBand*this.smooth(side/0.38);
     } else if (role === PartRole.HAIR_BANGS) {
       dv += (1-cap)*(0.03*down-0.035*up);
     }
@@ -505,15 +509,6 @@ void main() {
     float side = smoothstep(0.33,1.04,abs(f.x));
     float shade = smoothstep(0.18,0.92,-f.x*u_headAngles.x)*0.105;
     shade += down*(0.038*smoothstep(0.10,0.74,f.y)+0.045*side);
-    if (up>0.0 && f.y>0.38) {
-      vec2 axis = vec2(-st,ct)/u_faceAxis.xy;
-      float edge = 0.0;
-      for(int k=1;k<=6;++k){
-        vec2 sampleUV=v_uv+axis*(0.033*float(k)*up);
-        edge += 1.0-textureLod(u_tex,sampleUV,0.0).a;
-      }
-      shade += smoothstep(0.40,0.73,f.y)*up*smoothstep(0.6,3.9,edge)*0.185;
-    }
     c.rgb *= vec3(1.0)-vec3(0.62,1.0,0.88)*shade;
   }
   outColor = vec4(c.rgb * u_opacity, c.a * u_opacity);
@@ -1851,7 +1846,7 @@ export class Live2DWebGLRenderer {
     // Leave room for tracking sources that already drive the body channels.
     this.neckJoin = NECK_JOINS[id];
     this.skull.prepare(manifest, this.poseSpan, this.fAx, this.fAy);
-    this.shoulderLift = this.poseSpan * 0.135 * this.fAy * (1 - 0.65 * Math.min(1, Math.abs(this.fBy)));
+    this.shoulderLift = this.poseSpan * 0.06 * this.fAy * (1 - 0.65 * Math.min(1, Math.abs(this.fBy)));
     this.shoulderTurn = this.poseSpan * 0.075 * this.fAx * (1 - Math.min(1, Math.abs(this.fBx)));
     this.shoulderSlope = this.fAzRad * 0.135 * (1 - Math.min(1, Math.abs(this.fBzRad) * 4));
 
@@ -1867,7 +1862,7 @@ export class Live2DWebGLRenderer {
     // 2. Live Head Joint at top of neck (0.00px disconnect!)
     this.fNeckRoll = this.fAzRad * 0.32;
     this.fNeckFollowX = this.fAx * (this.skull.active ? this.poseSpan * 0.035 : 6.5);
-    const neckLenScale = 1 + this.fAy * 0.14;
+    const neckLenScale = 1 + this.fAy * (this.skull.active ? 0.08 : 0.14);
     const neckVecX = this.fHeadBase0X - this.fNeckBase0X + this.fNeckFollowX;
     const neckVecY = (this.fHeadBase0Y - this.fNeckBase0Y) * neckLenScale;
     this.rotate2DInPlace(
