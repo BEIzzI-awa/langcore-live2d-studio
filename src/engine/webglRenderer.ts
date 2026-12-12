@@ -1460,6 +1460,10 @@ export class Live2DWebGLRenderer {
   private fNeckPitchY = 0;
   private fNeckRoll = 0;
   private fNeckFollowX = 0;
+  /** The collar's top edge comes from the pack: below it the body, not the neck, moves it. */
+  private fCollarPinned = false;
+  /** Where the chest's breathing swell starts (the rig's own collar line). */
+  private fChestTopY = 0;
   private fLiveHeadPivotX = 0;
   private fLiveHeadPivotY = 0;
   private fCosHeadRoll = 1;
@@ -2284,6 +2288,14 @@ export class Live2DWebGLRenderer {
       this.tmpX += overlap*this.fAx*this.poseSpan*0.115;
       this.tmpY -= overlap*bend*this.poseSpan;
     }
+    if (this.fCollarPinned && smoothW < 1) {
+      // Toward the collar the neck hands over to the body, so the collar's top edge moves
+      // with the chest and only the skin between it and the jaw stretches.
+      const nx = this.tmpX, ny = this.tmpY;
+      this.evalBodyPointInPlace(xIn, yIn, 1.0, true);
+      this.tmpX += (nx - this.tmpX) * smoothW;
+      this.tmpY += (ny - this.tmpY) * smoothW;
+    }
   }
 
   /**
@@ -2312,7 +2324,10 @@ export class Live2DWebGLRenderer {
     this.fBodyPivotY = H * 0.88;
     this.fNeckBase0X = anchors.neckBase0X;
     this.fNeckBase0Y = anchors.neckBase0Y;
-    this.fNeckCollarY = anchors.neckBase0Y + 8;
+    const collarTop = this.renderConfig.collarTop;
+    this.fCollarPinned = collarTop !== undefined;
+    this.fChestTopY = anchors.neckBase0Y + 8;
+    this.fNeckCollarY = collarTop !== undefined ? collarTop * H : this.fChestTopY;
     this.fHeadBase0X = anchors.headBase0X;
     this.fHeadBase0Y = anchors.headBase0Y;
     this.fNeckSpan = Math.max(24, this.fNeckCollarY - this.fHeadBase0Y);
@@ -2699,7 +2714,7 @@ export class Live2DWebGLRenderer {
             }
           } else {
             const chestBell = Math.sin(
-              Math.min(1, Math.max(0, (by0 - this.fNeckCollarY) / 240)) * Math.PI
+              Math.min(1, Math.max(0, (by0 - this.fChestTopY) / 240)) * Math.PI
             );
             x += (u - 0.5) * chestBell * breath * 4.8;
             this.evalBodyPointInPlace(x, y, 1.0, true);

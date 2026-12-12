@@ -35,6 +35,12 @@ export interface CharacterRenderConfig {
     offsetY: number;
   };
   eyeGaze?: EyeGazeConfig;
+  /**
+   * Canvas y (0-1, like the rig's neckPivot) of the collar's top edge under the chin, for a
+   * rig whose neck pivot sits inside a high collar. The neck bends only above it; the
+   * collar below moves with the body.
+   */
+  collarTop?: number;
 }
 
 export interface CharacterAvatarConfig {
