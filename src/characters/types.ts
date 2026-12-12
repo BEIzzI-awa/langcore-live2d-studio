@@ -131,6 +131,10 @@ export interface RigBustConfig {
 
 /** Normalized schema-2 RigManifest with guaranteed pixel-space anchors and part pivots. */
 export interface ParsedRigManifest {
+  readonly faceTurn?: {
+    readonly chinHeight: number;
+    readonly neckJoin?: readonly [number, number];
+  };
   readonly schema: 2;
   readonly packId: CharacterId;
   readonly contentHash: string;

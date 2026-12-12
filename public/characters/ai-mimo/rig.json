@@ -907,5 +907,12 @@
       "visible": true,
       "opacity": 1
     }
-  ]
+  ],
+  "faceTurn": {
+    "chinHeight": 0.75,
+    "neckJoin": [
+      563,
+      373
+    ]
+  }
 }

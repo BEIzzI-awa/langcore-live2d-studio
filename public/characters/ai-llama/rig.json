@@ -900,5 +900,8 @@
         ]
       }
     }
-  ]
+  ],
+  "faceTurn": {
+    "chinHeight": 0.85
+  }
 }

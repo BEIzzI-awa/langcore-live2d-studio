@@ -98,13 +98,7 @@ const PARAM_KEYS: readonly ParamId[] = PARAM_DEFINITIONS.map((d) => d.id);
 // The shared cap is the rest surface for ear sockets, crown and hair roots.
 // Distance from eye line to the lower face silhouette in interocular units.
 // Measured from the alpha boundary in each bundled illustration's local axes.
-const CHIN_HEIGHT: Readonly<Record<string, number>> = {
-  langcore:0.98, 'ai-claude-work':1.01, 'ai-claude':1.08, 'ai-deepseek-memo':0.94,
-  'ai-deepseek-mini':0.94, 'ai-deepseek':1.05, 'ai-gemini':0.98, 'ai-glm':1.05,
-  'ai-gpt':0.85, 'ai-grok':0.93, 'ai-hunyuan':1.04, 'ai-kimi':1.01,
-  'ai-llama-cozy':0.91, 'ai-llama':0.85, 'ai-mimo':0.75, 'ai-minimax':1.15,
-  'ai-mistral':1.03, 'ai-seed':1.05,
-};
+
 
 // Head yaw at ParamAngleX = 30. The far eye of reference rigs keeps about half its width.
 const TURN_RAD = 0.66;
@@ -433,7 +427,7 @@ class SkullSurface {
     const angle = Math.atan2(b-e, a-d);
     this.c = Math.cos(angle);
     this.s = Math.sin(angle);
-    this.chin = CHIN_HEIGHT[m.packId] ?? 1;
+    this.chin = m.faceTurn?.chinHeight ?? 1;
     this.mouth = Math.max(0.35, ((m.mouthCenter[1]-this.cy)*this.c -
         (m.mouthCenter[0]-this.cx)*this.s)/span);
     this.eyeAngle = angle;
@@ -649,19 +643,9 @@ class SkullSurface {
 }
 
 // Source-space centroids measured from the alpha overlap of face_base and body_inner.
-const NECK_JOINS: Readonly<Record<string, readonly [number,number]>> = {
-  'ai-claude':[601,237], 'ai-deepseek-memo':[590,393], 'ai-gpt':[587,297],
-  'ai-grok':[663,410], 'ai-kimi':[614,303], 'ai-llama-cozy':[600,330],
-  'ai-mimo':[563,373], 'ai-minimax':[547,308], 'ai-seed':[573,283],
-};
 
-const SHOULDER_RIGS = new Set<string>([
-  'langcore', 'ai-claude', 'ai-claude-work', 'ai-deepseek',
-  'ai-deepseek-memo', 'ai-deepseek-mini', 'ai-gemini', 'ai-glm',
-  'ai-gpt', 'ai-grok', 'ai-hunyuan', 'ai-kimi',
-  'ai-llama', 'ai-llama-cozy', 'ai-mimo', 'ai-minimax',
-  'ai-mistral', 'ai-seed',
-]);
+
+
 
 const DEFAULT_RENDER_CONFIG: CharacterRenderConfig = {
   bangsShadow: { alpha: 0.2, offsetY: 11 },
@@ -1868,7 +1852,7 @@ export class Live2DWebGLRenderer {
 
         const classified = classifyPartRole(meta);
         // The turned face outline is reshaped per row; give the face enough rows for the jaw.
-        const faceMesh = classified.role === PartRole.FACE_BASE && SHOULDER_RIGS.has(manifest.packId) ? 28 : 0;
+        const faceMesh = classified.role === PartRole.FACE_BASE && manifest.faceTurn ? 28 : 0;
         // A mouth outline that keeps its width needs a vertex every pixel across the line.
         const lineMesh = renderConfig.mouthLine === true &&
           (classified.role === PartRole.MOUTH_CAVITY || classified.role === PartRole.MOUTH_POUT);
@@ -2674,14 +2658,13 @@ export class Live2DWebGLRenderer {
     this.fNeckSpan = Math.max(24, this.fNeckCollarY - this.fHeadBase0Y);
     this.fUpperSpan = Math.max(1, this.fBodyPivotY - this.fHeadBase0Y);
 
-    const id = manifest.packId;
-    this.poseSpan = SHOULDER_RIGS.has(id)
+    this.poseSpan = manifest.faceTurn
       ? Math.max(40, Math.min(120, Math.hypot(
           manifest.eyeLCenter[0] - manifest.eyeRCenter[0],
           manifest.eyeLCenter[1] - manifest.eyeRCenter[1])))
       : 0;
     // Leave room for tracking sources that already drive the body channels.
-    this.neckJoin = NECK_JOINS[id];
+    this.neckJoin = manifest.faceTurn?.neckJoin;
     this.skull.prepare(manifest, this.poseSpan, this.fAx, this.fAy);
     this.skull.profile = this.faceProfileFor(manifest);
     this.shoulderLift = this.poseSpan * 0.06 * this.fAy * (1 - 0.65 * Math.min(1, Math.abs(this.fBy)));
