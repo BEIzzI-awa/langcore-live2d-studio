@@ -89,6 +89,169 @@ const enum PartRole {
 
 const PARAM_KEYS: readonly ParamId[] = PARAM_DEFINITIONS.map((d) => d.id);
 
+// Orthographic head in the illustration's eye-line coordinate frame.
+// The shared cap is the rest surface for ear sockets, crown and hair roots.
+// Distance from eye line to the lower face silhouette in interocular units.
+// Measured from the alpha boundary in each bundled illustration's local axes.
+const CHIN_HEIGHT: Readonly<Record<string, number>> = {
+  langcore:0.98, 'ai-claude-work':1.01, 'ai-claude':1.08, 'ai-deepseek-memo':0.94,
+  'ai-deepseek-mini':0.94, 'ai-deepseek':1.05, 'ai-gemini':0.98, 'ai-glm':1.05,
+  'ai-gpt':0.85, 'ai-grok':0.93, 'ai-hunyuan':1.04, 'ai-kimi':1.01,
+  'ai-llama-cozy':0.91, 'ai-llama':0.85, 'ai-mimo':0.75, 'ai-minimax':1.15,
+  'ai-mistral':1.03, 'ai-seed':1.05,
+};
+
+class SkullSurface {
+  chin = 1;
+  mouth = 0.6;
+  eyeAngle = 0;
+  active = false;
+  x = 0;
+  y = 0;
+  private cx = 0;
+  private cy = 0;
+  private c = 1;
+  private s = 0;
+  private size = 1;
+  private sinX = 0;
+  private cosX = 1;
+  private sinY = 0;
+  private cosY = 1;
+  private yaw = 0;
+  private pitch = 0;
+
+  prepare(m: RigManifest, span: number, yaw: number, pitch: number): void {
+    this.active = span > 0;
+    if (!this.active) return;
+    const [a,b] = m.eyeLCenter, [d,e] = m.eyeRCenter;
+    this.cx = (a+d)/2;
+    this.cy = (b+e)/2;
+    this.size = span;
+    const angle = Math.atan2(b-e, a-d);
+    this.c = Math.cos(angle);
+    this.s = Math.sin(angle);
+    this.chin = CHIN_HEIGHT[m.packId] ?? 1;
+    this.mouth = Math.max(0.35, ((m.mouthCenter[1]-this.cy)*this.c -
+        (m.mouthCenter[0]-this.cx)*this.s)/span);
+    this.eyeAngle = angle;
+    this.yaw = yaw;
+    this.pitch = pitch;
+    const turn = yaw * 0.43, lift = pitch * 0.295;
+    this.sinX = Math.sin(turn);
+    this.cosX = Math.cos(turn);
+    this.sinY = Math.sin(lift);
+    this.cosY = Math.cos(lift);
+  }
+
+  private smooth(t: number): number {
+    t = Math.max(0, Math.min(1,t));
+    return t*t*(3-2*t);
+  }
+
+  strandWeight(x: number, y: number): number {
+    return this.smooth(((-(x-this.cx)*this.s+(y-this.cy)*this.c)/this.size + 0.55) / 1.4);
+  }
+
+  project(x: number, y: number, role: PartRole, feature: boolean): void {
+    if (!this.yaw && !this.pitch) { this.x=x; this.y=y; return; }
+    const u = ((x-this.cx)*this.c + (y-this.cy)*this.s)/this.size;
+    const v = (-(x-this.cx)*this.s + (y-this.cy)*this.c)/this.size;
+    const cap = 1-this.smooth((v+1.0)/0.85);
+    const side = Math.min(1.24,Math.abs(u));
+    const rim = this.smooth((side-0.56)/0.53);
+    const jaw = this.smooth((v-0.18)/0.83);
+    const shell = 0.32 - 0.12*side*side;
+    const temple = 0.28 + 0.06*jaw;
+    const cheek = temple + (1-rim)*(0.43 - 0.28*jaw);
+    let z = temple;
+    let curvature = 0;
+    if (feature || role === PartRole.BLUSH) {
+      z = 0.90 - 0.42*side*side - 0.12*jaw + (role === PartRole.NOSE ? 0.11 : 0);
+      curvature = 1;
+    } else if (role === PartRole.FACE_BASE || role === PartRole.FACE_EXTRA) {
+      z = cheek;
+      curvature = 0.6;
+    } else if (role === PartRole.HAIR_BANGS) {
+      z = 0.79 - 0.3*side*side;
+      curvature = 0.8;
+    } else if (role === PartRole.HAIR_SIDE) {
+      z = cheek - 0.27*this.smooth((v-0.44)/0.74);
+    } else if (role === PartRole.BACK_HAIR_WARP || role === PartRole.HAIR_BACK_STRAND) {
+      z = -0.19;
+    } else if (role === PartRole.CAT_EAR || role === PartRole.AHOGE) {
+      z = shell;
+    } else if (role === PartRole.EAR) {
+      z = cheek;
+    } else {
+      z = 0.39;
+    }
+    z += (shell-z)*cap;
+    // Rotate around the skull, retaining volume at the silhouette.
+    const h = v+0.34;
+    const dz = z*this.cosY + h*this.sinY*0.24;
+    let du = u*(this.cosX-1)*(0.32+0.68*curvature*(1-rim)*(1-cap)) + dz*this.sinX;
+    let dv = h*(this.cosY-1)*0.65 - z*this.sinY
+      + this.sinY * this.sinX * u * 0.43;
+    // Correct the silhouette separately from the rotation of the visible features.
+    const up = Math.max(0, this.pitch), down = Math.max(0, -this.pitch);
+    const depth = this.chin;
+    const lower = this.smooth((v/depth-0.25)/0.73);
+    const turn = this.yaw;
+    const cross = this.sinY*this.sinX*u*0.58;
+    if (feature || role === PartRole.BLUSH) {
+      const nose = role === PartRole.NOSE;
+      const lips = role >= PartRole.MOUTH_CLOSED && role <= PartRole.MOUTH_GENERIC;
+      const center = lips ? this.mouth : nose ? this.mouth*0.5 : 0;
+      const foreshorten = (v-center)*(0.11*up*up + 0.095*down*down);
+      // Preserve the contour of each eye; arc the entire eye line around the skull.
+      const arc = Math.min(1,side*side);
+      const rise = nose ? 0.35 : lips ? 0.315 : 0.295;
+      const fall = nose ? 0.245 : lips ? 0.155 : 0.265;
+      dv = depth*((fall - 0.066*arc)*down - (rise - 0.095*arc)*up)
+           - foreshorten + cross;
+      if (role >= PartRole.EYE_IRIS && role <= PartRole.EYE_STARRY) {
+        dv += depth*(0.022*down - 0.012*up);
+      }
+      du += turn*(nose ? 0.058 : lips ? 0.025 : 0.004);
+      du -= u*(0.035*up*up + 0.018*down*down);
+    } else if (role === PartRole.FACE_BASE || role === PartRole.FACE_EXTRA ||
+               role === PartRole.EAR || role === PartRole.HAIR_SIDE) {
+      const cheekBand = this.smooth((v/depth+0.26)/0.70);
+      const contour = this.smooth((v/depth-0.55)/0.45);
+      const faceWeight = (1-cap)*(1-this.smooth((side-1.06)/0.34))
+         *(1-this.smooth((v/depth-0.96)/0.42));
+      const jawY = depth*(down*(0.17-0.137*lower) - up*(0.235-0.043*lower))
+                    * (1-0.8*rim) + cross;
+      dv += faceWeight*(jawY-dv);
+      du += faceWeight*(u*cheekBand*(0.063*up-0.063*down)
+           + turn*(0.085*contour-0.038*rim));
+      // Lift the point of the chin relative to the corners when looking upward.
+      dv -= faceWeight*up*depth*(0.045*contour +
+          0.052*this.smooth((v/depth-0.72)/0.28)*(1-this.smooth(side/0.44)));
+      dv += faceWeight*up*depth*0.032*cheekBand*this.smooth(side/0.38);
+    } else if (role === PartRole.HAIR_BANGS) {
+      dv += (1-cap)*(0.03*down-0.035*up);
+    }
+    this.x = x + (du*this.c-dv*this.s)*this.size;
+    this.y = y + (du*this.s+dv*this.c)*this.size;
+  }
+}
+
+// Source-space centroids measured from the alpha overlap of face_base and body_inner.
+const NECK_JOINS: Readonly<Record<string, readonly [number,number]>> = {
+  'ai-claude':[601,237], 'ai-deepseek-memo':[590,393], 'ai-gpt':[587,297],
+  'ai-grok':[663,410], 'ai-kimi':[614,303], 'ai-llama-cozy':[600,330],
+  'ai-mimo':[563,373], 'ai-minimax':[547,308], 'ai-seed':[573,283],
+};
+
+const SHOULDER_RIGS = new Set<string>([
+  'langcore', 'ai-claude', 'ai-claude-work', 'ai-deepseek',
+  'ai-deepseek-memo', 'ai-deepseek-mini', 'ai-gemini', 'ai-glm',
+  'ai-gpt', 'ai-grok', 'ai-hunyuan', 'ai-kimi',
+  'ai-llama', 'ai-llama-cozy', 'ai-mimo', 'ai-minimax',
+  'ai-mistral', 'ai-seed',
+]);
+
 const DEFAULT_RENDER_CONFIG: CharacterRenderConfig = {
   bangsShadow: { alpha: 0.2, offsetY: 11 },
 };
@@ -272,6 +435,9 @@ uniform float u_alphaCutoff;
 uniform float u_ledGlow;
 uniform float u_cheekBlush;
 uniform float u_sparkleBoost;
+uniform vec2 u_headAngles;
+uniform vec3 u_faceAxis;
+uniform vec2 u_faceOrigin;
 uniform int u_mode; // 0 = normal, 1 = wireframe, 2 = stencil-mask, 3 = cast-shadow
 
 out vec4 outColor;
@@ -329,6 +495,27 @@ void main() {
     c.rgb = rgb * c.a;
   }
 
+  if (u_headAngles.x != 0.0 || u_headAngles.y != 0.0) {
+    // Face-local coordinates follow the painted eye line rather than screen space.
+    vec2 r = v_uv * u_faceAxis.xy + u_faceOrigin;
+    float ct = cos(u_faceAxis.z), st = sin(u_faceAxis.z);
+    vec2 f = vec2(ct*r.x+st*r.y, -st*r.x+ct*r.y);
+    float up = max(0.0,u_headAngles.y);
+    float down = max(0.0,-u_headAngles.y);
+    float side = smoothstep(0.33,1.04,abs(f.x));
+    float shade = smoothstep(0.18,0.92,-f.x*u_headAngles.x)*0.105;
+    shade += down*(0.038*smoothstep(0.10,0.74,f.y)+0.045*side);
+    if (up>0.0 && f.y>0.38) {
+      vec2 axis = vec2(-st,ct)/u_faceAxis.xy;
+      float edge = 0.0;
+      for(int k=1;k<=6;++k){
+        vec2 sampleUV=v_uv+axis*(0.033*float(k)*up);
+        edge += 1.0-textureLod(u_tex,sampleUV,0.0).a;
+      }
+      shade += smoothstep(0.40,0.73,f.y)*up*smoothstep(0.6,3.9,edge)*0.185;
+    }
+    c.rgb *= vec3(1.0)-vec3(0.62,1.0,0.88)*shade;
+  }
   outColor = vec4(c.rgb * u_opacity, c.a * u_opacity);
 }
 `;
@@ -844,6 +1031,14 @@ export class Live2DWebGLRenderer {
   private hitPixel = new Uint8Array(4);
 
   // Hoisted frame-constant kinematics (computed ONCE per frame — zero closures!)
+  // Only the bundled LangCore and AI Girls rigs use this shoulder model.
+  private neckJoin?: readonly [number,number];
+  private readonly skull = new SkullSurface();
+  private skullRole = PartRole.FACE_BASE as PartRole;
+  private poseSpan = 0;
+  private shoulderLift = 0;
+  private shoulderSlope = 0;
+  private shoulderTurn = 0;
   private fAx = 0;
   private fAy = 0;
   private fAzRad = 0;
@@ -915,6 +1110,10 @@ export class Live2DWebGLRenderer {
   private uLedGlow: WebGLUniformLocation | null = null;
   private uCheekBlush: WebGLUniformLocation | null = null;
   private uSparkleBoost: WebGLUniformLocation | null = null;
+  private uHeadAngles: WebGLUniformLocation | null = null;
+  private uFaceAxis: WebGLUniformLocation | null = null;
+  private uFaceOrigin: WebGLUniformLocation | null = null;
+  private facePass = false;
   private uMode: WebGLUniformLocation | null = null;
 
   // WebGL2 state cache
@@ -1006,6 +1205,9 @@ export class Live2DWebGLRenderer {
     this.uLedGlow = gl.getUniformLocation(this.program, 'u_ledGlow');
     this.uCheekBlush = gl.getUniformLocation(this.program, 'u_cheekBlush');
     this.uSparkleBoost = gl.getUniformLocation(this.program, 'u_sparkleBoost');
+    this.uHeadAngles = gl.getUniformLocation(this.program, 'u_headAngles');
+    this.uFaceOrigin = gl.getUniformLocation(this.program, 'u_faceOrigin');
+    this.uFaceAxis = gl.getUniformLocation(this.program, 'u_faceAxis');
     this.uMode = gl.getUniformLocation(this.program, 'u_mode');
   }
 
@@ -1521,11 +1723,19 @@ export class Live2DWebGLRenderer {
     const uwRaw = (this.fBodyPivotY - yIn) / this.fUpperSpan;
     const uw = uwRaw < 0 ? 0 : uwRaw > 1.05 ? 1.05 : uwRaw;
     let nx = xIn + this.fBx * 16 * uw * depthParallax;
-    const ny =
+    let ny =
       yIn -
       this.fBy * 8.5 * uw * depthParallax -
       (applyBreathLift ? this.fBreath * 7.2 * uw : 0);
     nx = this.fBodyPivotX + (nx - this.fBodyPivotX) * (1 - Math.abs(this.fBx) * 0.05 * uw);
+    if (this.poseSpan) {
+      // Shared coordinates keep the collar, shoulder seams and arm roots together.
+      const t = Math.min(1, Math.max(0, 1 - (yIn - this.fNeckBase0Y) / (4.6 * this.poseSpan)));
+      const chest = t * t * (3 - 2 * t);
+      const lateral = xIn - this.fNeckBase0X;
+      nx += chest * (this.shoulderTurn + lateral * this.shoulderLift * 0.14 / this.poseSpan);
+      ny += chest * (this.shoulderSlope * lateral - this.shoulderLift);
+    }
     const uwRoll = 0.32 + 0.68 * uw;
     const rollTheta = this.fBzRad * 0.52 * (uwRoll < 1 ? uwRoll : 1);
     this.rotate2DInPlace(nx, ny, this.fBodyPivotX, this.fBodyPivotY, rollTheta);
@@ -1536,8 +1746,17 @@ export class Live2DWebGLRenderer {
     y: number,
     depthParallaxX: number,
     depthParallaxY: number,
-    perspScale: number
+    perspScale: number,
+    facialFeature = false
   ): void {
+    if (this.skull.active) {
+      this.skull.project(x, y, this.skullRole, facialFeature);
+      const dx = this.skull.x - this.fHeadBase0X;
+      const dy = this.skull.y - this.fHeadBase0Y;
+      this.tmpX = this.fLiveHeadPivotX + dx * this.fCosHeadRoll - dy * this.fSinHeadRoll;
+      this.tmpY = this.fLiveHeadPivotY + dx * this.fSinHeadRoll + dy * this.fCosHeadRoll;
+      return;
+    }
     let rx = x - this.fHeadBase0X + this.fAx * 14.5 * depthParallaxX;
     let ry = y - this.fHeadBase0Y - this.fAy * 10.5 * depthParallaxY;
     const shrinkX = 1 - Math.abs(this.fAx) * perspScale;
@@ -1547,6 +1766,15 @@ export class Live2DWebGLRenderer {
     ry += symCurveY;
     this.tmpX = this.fLiveHeadPivotX + rx * this.fCosHeadRoll - ry * this.fSinHeadRoll;
     this.tmpY = this.fLiveHeadPivotY + rx * this.fSinHeadRoll + ry * this.fCosHeadRoll;
+  }
+
+  private relaxHairInPlace(restY: number): void {
+    if (!this.poseSpan) return;
+    // Long lengths hang down; the portion attached to the skull stays rigid.
+    const below = Math.max(0, restY - this.fNeckBase0Y);
+    const weight = Math.min(1, below / (2 * this.poseSpan));
+    this.tmpX += below * this.fSinHeadRoll * weight * 0.58;
+    this.tmpY += below * (1 - this.fCosHeadRoll) * weight * 0.58;
   }
 
   private applyNeckDeformInPlace(xIn: number, yIn: number): void {
@@ -1573,6 +1801,13 @@ export class Live2DWebGLRenderer {
     this.rotate2DInPlace(bxLocal, byLocal, 0, 0, this.fLiveBodyRollAtNeck);
     this.tmpX += this.fLiveNeckBaseX;
     this.tmpY += this.fLiveNeckBaseY;
+    if (this.skull.active && !this.neckJoin) {
+      // Carry the hidden upper neck beneath the jaw, pinning the collar.
+      const overlap = Math.max(0, Math.min(1, (this.fNeckCollarY-yIn)/(this.poseSpan*0.72)));
+      const bend = Math.abs(this.fAx)*0.10 + Math.max(0,this.fAy)*0.24 + Math.abs(this.fAzRad)*0.09;
+      this.tmpX += overlap*this.fAx*this.poseSpan*0.115;
+      this.tmpY -= overlap*bend*this.poseSpan;
+    }
   }
 
   /**
@@ -1607,6 +1842,19 @@ export class Live2DWebGLRenderer {
     this.fNeckSpan = Math.max(24, this.fNeckCollarY - this.fHeadBase0Y);
     this.fUpperSpan = Math.max(1, this.fBodyPivotY - this.fHeadBase0Y);
 
+    const id = manifest.packId;
+    this.poseSpan = SHOULDER_RIGS.has(id)
+      ? Math.max(40, Math.min(120, Math.hypot(
+          manifest.eyeLCenter[0] - manifest.eyeRCenter[0],
+          manifest.eyeLCenter[1] - manifest.eyeRCenter[1])))
+      : 0;
+    // Leave room for tracking sources that already drive the body channels.
+    this.neckJoin = NECK_JOINS[id];
+    this.skull.prepare(manifest, this.poseSpan, this.fAx, this.fAy);
+    this.shoulderLift = this.poseSpan * 0.135 * this.fAy * (1 - 0.65 * Math.min(1, Math.abs(this.fBy)));
+    this.shoulderTurn = this.poseSpan * 0.075 * this.fAx * (1 - Math.min(1, Math.abs(this.fBx)));
+    this.shoulderSlope = this.fAzRad * 0.135 * (1 - Math.min(1, Math.abs(this.fBzRad) * 4));
+
     // 1. Live Neck Base & Body Roll
     this.evalBodyPointInPlace(this.fNeckBase0X, this.fNeckBase0Y, 1.0, true);
     this.fLiveNeckBaseX = this.tmpX;
@@ -1618,7 +1866,7 @@ export class Live2DWebGLRenderer {
 
     // 2. Live Head Joint at top of neck (0.00px disconnect!)
     this.fNeckRoll = this.fAzRad * 0.32;
-    this.fNeckFollowX = this.fAx * 6.5;
+    this.fNeckFollowX = this.fAx * (this.skull.active ? this.poseSpan * 0.035 : 6.5);
     const neckLenScale = 1 + this.fAy * 0.14;
     const neckVecX = this.fHeadBase0X - this.fNeckBase0X + this.fNeckFollowX;
     const neckVecY = (this.fHeadBase0Y - this.fNeckBase0Y) * neckLenScale;
@@ -1631,7 +1879,7 @@ export class Live2DWebGLRenderer {
     );
     this.fLiveHeadPivotX = this.tmpX;
     this.fLiveHeadPivotY = this.tmpY;
-    const totalHeadRoll = this.fLiveBodyRollAtNeck + this.fAzRad * 0.78;
+    const totalHeadRoll = this.fLiveBodyRollAtNeck + this.fAzRad * (this.poseSpan ? 0.65 : 0.78);
     this.fCosHeadRoll = Math.cos(totalHeadRoll);
     this.fSinHeadRoll = Math.sin(totalHeadRoll);
 
@@ -1697,7 +1945,7 @@ export class Live2DWebGLRenderer {
     this.faceWarpDy.fill(0);
     const puffX = this.fCheekPuff * 12.0;
     const jawDrop = this.fMouthOpen * 5.8;
-    const turnCheek = this.fAx * 6.2;
+    const turnCheek = this.skull.active ? 0 : this.fAx * 6.2;
     this.faceWarpDx[8] = -puffX + turnCheek * 0.65;
     this.faceWarpDx[9] = -puffX * 0.3 + turnCheek;
     this.faceWarpDx[10] = puffX * 0.3 + turnCheek;
@@ -1779,7 +2027,8 @@ export class Live2DWebGLRenderer {
     const uvs = part.uvs;
     const b = part.meta.bounds;
 
-    const ax = this.fAx;
+    this.skullRole = role;
+    const ax = this.skull.active ? 0 : this.fAx;
     const ay = this.fAy;
     const bx = this.fBx;
     const bzRad = this.fBzRad;
@@ -1955,6 +2204,12 @@ export class Live2DWebGLRenderer {
             this.applyNeckDeformInPlace(x, y);
             x = this.tmpX;
             y = this.tmpY;
+            if (this.neckJoin) {
+              const outer = Math.min(1, Math.abs(this.fAzRad)*4) * Math.max(0, Math.min(1, (Math.abs(bx0-this.fNeckBase0X)/this.poseSpan-0.65)/1.15));
+              this.evalBodyPointInPlace(bx0, by0, 1, true);
+              x += (this.tmpX-x)*outer;
+              y += (this.tmpY-y)*outer;
+            }
           } else {
             const chestBell = Math.sin(
               Math.min(1, Math.max(0, (by0 - this.fNeckCollarY) / 240)) * Math.PI
@@ -2206,7 +2461,13 @@ export class Live2DWebGLRenderer {
           evalCubicWarpDeltaInto(u, v, this.backHairWarpDx, this.backHairWarpDy, this.warpOut);
           x += this.warpOut[0];
           y += this.warpOut[1];
+          if (this.skull.active) {
+            const free = 1 - (1-this.skull.strandWeight(bx0, by0)) * Math.min(1, 4*(Math.abs(p.ParamHairBack1)+Math.abs(p.ParamHairBack2)));
+            x = bx0 + (x - bx0) * free;
+            y = by0 + (y - by0) * free;
+          }
           this.applyHeadTransformInPlace(x, y, -0.45, -0.32, 0.04);
+          this.relaxHairInPlace(by0);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2225,7 +2486,13 @@ export class Live2DWebGLRenderer {
           const sideSpread = ((bx0 - this.fHeadBase0X) / 220) * breath * 5.0 * tipW;
           x += sway1 * midW + sway2 * tipW + sideSpread;
           y -= Math.abs(sway2) * 0.15 * tipW;
+          if (this.skull.active) {
+            const free = 1 - (1-this.skull.strandWeight(bx0, by0)) * Math.min(1, 4*(Math.abs(p.ParamHairBack1)+Math.abs(p.ParamHairBack2)));
+            x = bx0 + (x - bx0) * free;
+            y = by0 + (y - by0) * free;
+          }
           this.applyHeadTransformInPlace(x, y, -0.45, -0.32, 0.04);
+          this.relaxHairInPlace(by0);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2237,7 +2504,16 @@ export class Live2DWebGLRenderer {
             ((smileL + smileR) * 0.5 * 0.12 + p.ParamCatEarBounce * 0.17) * sideSign;
           const squash = 1 + p.ParamCatEarBounce * 0.055;
           y = finRootY + (y - finRootY) * squash;
-          this.rotate2DInPlace(x, y, finRootX, finRootY, perk);
+          const flex = this.skull.active && role === PartRole.CAT_EAR
+            ? Math.max(0, Math.min(1, (finRootY - by0) / this.poseSpan)) : 1;
+          y = by0 + (y - by0) * flex;
+          if (this.skull.active && role === PartRole.CAT_EAR) {
+            // Pin the base, taper only the free tip of the receding ear.
+            const near = -this.fAx * sideSign * flex;
+            x += (x-finRootX)*near*0.14;
+            y += (y-finRootY)*near*0.085;
+          }
+          this.rotate2DInPlace(x, y, finRootX, finRootY, perk * flex);
           x = finRootX + (this.tmpX - finRootX) * (1 + ax * sideSign * 0.09);
           y = this.tmpY;
           this.applyHeadTransformInPlace(x, y, -0.14, 0.1, 0.05);
@@ -2293,13 +2569,13 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.NOSE: {
-          this.applyHeadTransformInPlace(x, y, 0.88, 0.78, 0.04);
+          this.applyHeadTransformInPlace(x, y, 0.88, 0.78, 0.04, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
         }
         case PartRole.GLASSES: {
-          this.applyHeadTransformInPlace(x, y, 0.84, 0.76, 0.045);
+          this.applyHeadTransformInPlace(x, y, 0.84, 0.76, 0.045, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2316,7 +2592,7 @@ export class Live2DWebGLRenderer {
           }
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
-          this.applyHeadTransformInPlace(x, y, 0.72, 0.68, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.72, 0.68, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2347,7 +2623,7 @@ export class Live2DWebGLRenderer {
           y = boxCy + (y - boxCy) * pupilScale * jellySquashY + gazeY;
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.09);
-          this.applyHeadTransformInPlace(x, y, 0.74, 0.69, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.74, 0.69, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2371,7 +2647,7 @@ export class Live2DWebGLRenderer {
           y = boxCy + (y - boxCy) * blinkScale * gazeForeshortenY * jellySquashY + gazeY;
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.09);
-          this.applyHeadTransformInPlace(x, y, 0.74, 0.69, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.74, 0.69, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2391,7 +2667,7 @@ export class Live2DWebGLRenderer {
           y = boxCy + (y - boxCy) * blinkSquishY + gazeY;
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.09);
-          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2406,7 +2682,7 @@ export class Live2DWebGLRenderer {
             p.ParamEyeJellyY * 2.2 * Math.max(0.55, anchors.eyeGazeScaleY);
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.09);
-          this.applyHeadTransformInPlace(x, y, 0.75, 0.70, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.75, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2434,7 +2710,7 @@ export class Live2DWebGLRenderer {
           y = this.tmpY + gazeY;
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.09);
-          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2455,7 +2731,7 @@ export class Live2DWebGLRenderer {
           x += p.ParamLashWiggle * 1.1 * wingWeight * (isLeftPart ? 1 : -1);
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
-          this.applyHeadTransformInPlace(x, y, 0.73, 0.69, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.73, 0.69, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2466,7 +2742,7 @@ export class Live2DWebGLRenderer {
           y -= smile * 4.2 * arch;
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
-          this.applyHeadTransformInPlace(x, y, 0.72, 0.68, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.72, 0.68, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2480,7 +2756,7 @@ export class Live2DWebGLRenderer {
           y += (closeAmt * 11.0 * curve - wideAmt * 5.0 * curve) * anchors.eyeBlinkScale - smile * 1.8 * curve;
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
-          this.applyHeadTransformInPlace(x, y, 0.74, 0.70, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.74, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2491,7 +2767,7 @@ export class Live2DWebGLRenderer {
           y += (0.55 - smile) * 6.0 * arch;
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
-          this.applyHeadTransformInPlace(x, y, 0.73, 0.69, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.73, 0.69, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2502,7 +2778,7 @@ export class Live2DWebGLRenderer {
           y = boxCy + (y - boxCy) * lidScaleY;
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
-          this.applyHeadTransformInPlace(x, y, 0.73, 0.69, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.73, 0.69, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2517,7 +2793,7 @@ export class Live2DWebGLRenderer {
           this.rotate2DInPlace(x, y, boxCx, boxCy, angleRad);
           x = this.tmpX;
           y = this.tmpY - browY * 10.5;
-          this.applyHeadTransformInPlace(x, y, 0.76, 0.74, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.76, 0.74, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2528,7 +2804,7 @@ export class Live2DWebGLRenderer {
           x = boxCx + (x - boxCx) * widthFactor + this.fMouthShiftX;
           y -= mouthForm * 5.0 * cornerCurve;
           y -= mouthX * (u - 0.5) * 6.0;
-          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2538,7 +2814,7 @@ export class Live2DWebGLRenderer {
           const poutScaleY = 0.52 + mouthOpen * 0.68 + mouthFunnel * 0.16 - mouthPucker * 0.14;
           x = boxCx + (x - boxCx) * poutScaleX + this.fMouthShiftX * 0.85;
           y = boxCy + (y - boxCy) * poutScaleY;
-          this.applyHeadTransformInPlace(x, y, 0.77, 0.71, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.77, 0.71, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2549,7 +2825,7 @@ export class Live2DWebGLRenderer {
           x = boxCx + (x - boxCx) * Math.max(0.42, this.fMouthScaleX) + this.fMouthShiftX;
           y = topY + (y - topY) * this.fMouthScaleY - mouthForm * 4.2 * cornerLift;
           y -= mouthX * (u - 0.5) * 4.8;
-          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2558,7 +2834,7 @@ export class Live2DWebGLRenderer {
           const topY = b.y + b.h * 0.22;
           x = boxCx + (x - boxCx) * Math.max(0.55, this.fMouthScaleX * 0.94) + this.fMouthShiftX * 0.96;
           y = topY + (y - topY) * (0.55 + mouthOpen * 0.45) - mouthForm * 1.5 - mouthX * (u - 0.5) * 3.6;
-          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2567,7 +2843,7 @@ export class Live2DWebGLRenderer {
           const topY = b.y + b.h * 0.15;
           x = boxCx + (x - boxCx) * Math.max(0.5, this.fMouthScaleX * 0.95) + this.fMouthShiftX * 0.96;
           y = topY + (y - topY) * (0.38 + mouthOpen * 0.8) + mouthOpen * 3.2 + mouthPucker * 2.2 - mouthX * (u - 0.5) * 3.6;
-          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2575,7 +2851,7 @@ export class Live2DWebGLRenderer {
         case PartRole.MOUTH_GENERIC: {
           x = boxCx + (x - boxCx) * Math.max(0.5, this.fMouthScaleX) + this.fMouthShiftX;
           y = boxCy + (y - boxCy) * (0.4 + mouthOpen * 0.65);
-          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05);
+          this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2588,12 +2864,14 @@ export class Live2DWebGLRenderer {
           const asym = (isLeftPart ? 1.05 : 0.95) * (1 + strandLag * 0.35);
           const swayX = (p.ParamHairSide1 * 15 * midW + p.ParamHairSide2 * 30 * tipW) * asym;
           const liftY = -Math.abs(p.ParamHairSide2) * 6.0 * tipW;
-          x += swayX;
-          y += liftY;
-          this.rotate2DInPlace(x, y, sideParentRootX, sideParentRootY, -p.ParamHairSide1 * 0.05);
+          const free = this.skull.active ? this.skull.strandWeight(bx0, by0) : 1;
+          x += swayX * free;
+          y += liftY * free;
+          this.rotate2DInPlace(x, y, sideParentRootX, sideParentRootY, -p.ParamHairSide1 * 0.05 * free);
           const sideSign = isLeftPart ? 1 : -1;
           const parallaxX = 0.76 + ax * sideSign * 0.12;
           this.applyHeadTransformInPlace(this.tmpX, this.tmpY, parallaxX, 0.76, 0.05);
+          this.relaxHairInPlace(by0);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -2604,7 +2882,7 @@ export class Live2DWebGLRenderer {
             : v;
           const tipW = Math.pow(Math.max(0, (gv - 0.18) / 0.82), 1.65);
           const phaseScale = 1 + strandLag * 0.4;
-          x += p.ParamHairFront * 15 * tipW * phaseScale;
+          x += p.ParamHairFront * 15 * tipW * phaseScale * (this.skull.active ? this.skull.strandWeight(bx0, by0) : 1);
           y -= Math.abs(p.ParamHairFront) * 2.8 * tipW;
           this.applyHeadTransformInPlace(x, y, 0.88, 0.82, 0.05);
           x = this.tmpX;
@@ -2667,6 +2945,29 @@ export class Live2DWebGLRenderer {
         }
       }
 
+      if (this.neckJoin && (role === PartRole.BODY_INNER || role === PartRole.NECK_SHADOW ||
+          role === PartRole.FACE_BASE)) {
+        const [jx,jy] = this.neckJoin;
+        const d = Math.hypot((bx0-jx)*0.76, by0-jy) / this.poseSpan;
+        if (d < 1.22) {
+          // Same projected patch on both sides of an illustrated jaw/neck seam.
+          const t = Math.min(1, Math.max(0, (1.22-d)/0.88));
+          const w = t*t*(3-2*t);
+          this.skull.project(bx0, by0, PartRole.FACE_BASE, false);
+          const dx = this.skull.x-this.fHeadBase0X, dy = this.skull.y-this.fHeadBase0Y;
+          const hx = this.fLiveHeadPivotX + dx*this.fCosHeadRoll - dy*this.fSinHeadRoll;
+          const hy = this.fLiveHeadPivotY + dx*this.fSinHeadRoll + dy*this.fCosHeadRoll;
+          this.evalBodyPointInPlace(bx0, by0, 1, true);
+          const gain = Math.min(1, 6*(Math.abs(this.fAx)+Math.abs(this.fAy)+Math.abs(this.fAzRad)));
+          const blend = w*gain;
+          x += (hx*0.68 + this.tmpX*0.32 - x)*blend;
+          y += (hy*0.68 + this.tmpY*0.32 - y)*blend;
+          if (role === PartRole.BODY_INNER) {
+            // Carry the hidden neck edge under the jaw at either pitch extreme.
+            y -= blend*this.poseSpan*(0.095*Math.abs(this.fAy)+0.03*Math.abs(this.fAx));
+          }
+        }
+      }
       dst[i] = x;
       dst[i + 1] = y;
     }
@@ -2720,6 +3021,17 @@ export class Live2DWebGLRenderer {
   ): void {
     const gl = this.gl;
 
+    if (mode === 0 && part.role === PartRole.FACE_BASE && this.skull.active && this.manifest) {
+      const {eyeLCenter:l, eyeRCenter:r} = this.manifest;
+      const b = part.meta.bounds, unit = this.poseSpan;
+      gl.uniform2f(this.uHeadAngles,this.fAx,this.fAy);
+      gl.uniform3f(this.uFaceAxis,b.w/unit,b.h/unit,this.skull.eyeAngle);
+      gl.uniform2f(this.uFaceOrigin,(b.x-(l[0]+r[0])/2)/unit,(b.y-(l[1]+r[1])/2)/unit);
+      this.facePass = true;
+    } else if (this.facePass) {
+      gl.uniform2f(this.uHeadAngles,0,0);
+      this.facePass = false;
+    }
     if (part.bufferDirty) {
       if (this.cachedArrayBuffer !== part.vertexBuffer) {
         gl.bindBuffer(gl.ARRAY_BUFFER, part.vertexBuffer);
