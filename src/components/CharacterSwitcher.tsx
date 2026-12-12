@@ -1,5 +1,6 @@
 import React, { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { copyTextToClipboard } from '../utils/clipboard';
 import { Check, ChevronDown, ExternalLink, LoaderCircle, X } from 'lucide-react';
 import banana from '../../docs/nano-banana.svg';
 import {
@@ -9,7 +10,7 @@ import {
 } from '../characters/registry';
 import type { CharacterId, CharacterPack } from '../characters/types';
 import { useI18n } from '../i18n/translations';
-import { SLOT_COPY, copyAntigravityPrompt } from '../workshop/antigravityPrompt';
+import { SLOT_COPY, getPrompt } from '../workshop/antigravityPrompt';
 import { AntigravityCopiedDialog } from './AntigravityCopiedDialog';
 
 interface CharacterSwitcherProps {
@@ -59,6 +60,7 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
     const { locale, t } = useI18n();
     const slot = SLOT_COPY[locale];
     const [promptOpen, setPromptOpen] = useState(false);
+    const [manualPrompt, setManualPrompt] = useState(false);
     const [open, setOpen] = useState(false);
     const trigger = useRef<HTMLButtonElement>(null);
     const dialog = useRef<HTMLDialogElement>(null);
@@ -75,9 +77,10 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
       key === '' ? t.collectionCapsules : key === 'ai-girls' ? t.collectionAiGirls : key;
 
     const handleTabKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       event.preventDefault();
-      const next = (activeIndex + (event.key === 'ArrowRight' ? 1 : groups.length - 1)) % groups.length;
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? groups.length - 1
+        : (activeIndex + (event.key === 'ArrowRight' ? 1 : groups.length - 1)) % groups.length;
       setTab(groups[next][0]);
       event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
     };
@@ -107,7 +110,8 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
 
     const handleCopySlot = async () => {
       setOpen(false);
-      if (await copyAntigravityPrompt(locale)) setPromptOpen(true);
+      setManualPrompt(!(await copyTextToClipboard(getPrompt(locale, 'capsule'))));
+      setPromptOpen(true);
     };
 
     return (
@@ -142,14 +146,17 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
           >
             <div className="flex items-center gap-2 px-4 pt-3 pb-2">
               <h2 id={titleId} className="text-base font-semibold">{t.switchCharacter}</h2>
-              <span className="text-sm opacity-60 tabular-nums">{visiblePacks.length}</span>
-              <button type="button" className="md3-interactive ml-auto grid size-9 place-items-center rounded-full cursor-pointer"
+              {groups.length === 1 && (
+                <span className="text-sm opacity-60 tabular-nums">{visiblePacks.length}</span>
+              )}
+              <button type="button" className="md3-interactive ml-auto grid size-10 shrink-0 place-items-center rounded-full cursor-pointer"
                 aria-label={t.closePanel} onClick={() => setOpen(false)}><X size={19} /></button>
             </div>
             {groups.length > 1 && (
               <div role="tablist" aria-label={t.switchCharacter} className="character-tabs" onKeyDown={handleTabKeys}>
                 {groups.map(([key, list], index) => (
                   <button key={key} id={`${gridId}-tab-${index}`} type="button" role="tab" data-collection={key}
+                    aria-label={`${collectionLabel(key)} · ${list.length}`}
                     aria-selected={activeTab === key} aria-controls={gridId} tabIndex={activeTab === key ? 0 : -1}
                     className="character-tab md3-interactive" onClick={() => setTab(key)}>
                     {collectionLabel(key)}
@@ -174,7 +181,7 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
                     <button type="button" aria-pressed={active} className="flex w-full flex-1 flex-col cursor-pointer"
                       onClick={() => {
                         setOpen(false);
-                        if (!active) onSelectCharacter(pack.id);
+                        onSelectCharacter(pack.id);
                       }}>
                       <span className="character-portrait" style={{ backgroundColor: `color-mix(in srgb, ${pack.accent} 16%, transparent)` }}>
                         <Portrait pack={pack} name={name} />
@@ -209,7 +216,7 @@ export const CharacterSwitcher: React.FC<CharacterSwitcherProps> = React.memo(
           </dialog>,
           document.body
         )}
-        <AntigravityCopiedDialog open={promptOpen} onClose={() => setPromptOpen(false)} />
+        <AntigravityCopiedDialog manual={manualPrompt} open={promptOpen} onClose={() => setPromptOpen(false)} />
       </>
     );
   }

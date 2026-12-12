@@ -6,13 +6,19 @@ SAR cards use the same GitHub package format as characters, accessories and plug
 
 ## 1. 做卡 / Make the cards
 
-在 Studio 顶栏点 **SAR 闪卡**，再点顶部的 **闪卡库**（手机上是书架图标）。在 **上传** 页上传卡面（背景、边框、人物）、制作特效，或在 **使用中** 页 **存入闪卡库** 整张卡。**上传** 页下方的 **发布到 GitHub** 里点 **导出全部文件**，会下载一组 `.sarcard.json`，并给出下面第 3 步要用的 `sarCards` 片段。
+在 Studio 顶栏点 **SAR 闪卡 → 闪卡库**。在 **上传** 页制作卡面和特效，或在 **使用中** 页点 **存入闪卡库** 保存整张卡。单独导出一项会得到一个 `.sarcard.json` 文件。
 
-Open **SAR Card** in the top bar, then **Card library**. Under **Upload**, make card art (background, frame, character) and effects; under **In use**, **Save to card library** keeps the whole card. **Publish to GitHub** at the bottom of **Upload** has **Export all files**, which downloads the `.sarcard.json` files, and the `sarCards` snippet for step 3.
+进入 **上传 → 发布到 GitHub**，点 **导出全部文件** 下载 ZIP。解压后把整个 `sar-cards/` 文件夹放到仓库根目录，保留文件名。复制面板里的 `sarCards` 片段供第 3 步使用。
+
+Open **SAR Card → Card library**. Create art and effects under **Upload**, or choose **Save to card library** under **In use** to save the whole card. Exporting one item downloads one `.sarcard.json` file.
+
+Choose **Upload → Publish to GitHub → Export all files**. Unzip the archive and put the entire `sar-cards/` folder in the repository root. Keep the filenames unchanged. Copy the `sarCards` snippet for step 3.
 
 ## 2. 放进仓库 / Put them in a repo
 
 用 [官方模板](https://github.com/Misakago/langcore-live2d-package-template) 新建仓库（Use this template），或用你已有的 LangCore 扩展包仓库：
+
+Create a repository from the [official template](https://github.com/Misakago/langcore-live2d-package-template) or reuse an existing LangCore package repository.
 
 ```
 your-repo/
@@ -31,6 +37,8 @@ Exported files embed their pictures (data URLs) and work as they are. To keep th
 
 ## 3. 写 langcore.json
 
+Add the exported `sarCards` paths to `langcore.json` at the repository root.
+
 ```json
 {
   "schema": 1,
@@ -44,11 +52,15 @@ Exported files embed their pictures (data URLs) and work as they are. To keep th
 }
 ```
 
-`sarCards` 可以和 `characters`、`accessories`、`plugins` 写在同一个文件里。每个仓库最多读取 24 项。
+`sarCards` 可以和 `characters`、`accessories`、`plugins` 写在同一个文件里。每个仓库最多读取 24 项。超过 24 项时，按面板里的分组为不同仓库复制对应片段。如果已有 `sarCards`，请把路径合并到同一个数组中。
 
-`sarCards` can sit next to `characters`, `accessories` and `plugins` in the same file. Up to 24 entries are read per repo.
+`sarCards` can sit next to `characters`, `accessories` and `plugins` in the same file. Each repo supports up to 24 entries. For larger collections, choose a batch for each repository and copy its snippet. Merge paths into an existing `sarCards` array if present.
 
 ## 4. 分享 / Share
+
+把文件和清单推送到公开仓库后，回到 **发布到 GitHub**，填入实际的 `owner/repo` 或仓库地址，选择该仓库已发布的作品，复制生成的链接。分享前用新窗口打开链接，确认它能加载目标作品。生成链接不会自动上传文件。
+
+Push the files and manifest to your public repository. In **Publish to GitHub**, enter your actual `owner/repo` or GitHub repository URL, select a published item and copy its generated link. Open the link in a fresh window to check the result before sharing. Generating a link does not upload files.
 
 - 在 **SAR 闪卡 → 闪卡库 → 卡库 → GitHub 仓库** 里关注 `owner/repo`，它的卡就会出现在卡库里，每次打开闪卡页会自动同步。Follow `owner/repo` under **SAR Card → Card library → Library → GitHub repos**; its cards join the library and sync each time the card page opens.
 - 或者发链接 / or share a link: `https://langcore-live2d-studio.togetherconsider.workers.dev/?pkg=owner/repo&sar=card-1a2b3c4d`
@@ -85,16 +97,16 @@ Exported files embed their pictures (data URLs) and work as they are. To keep th
 
 | 字段 / field | 说明 / meaning |
 | --- | --- |
-| `kind` | `card` 整卡（face + effect + settings）、`face` 卡面、`effect` 特效 |
+| `kind` | `card` 整卡（face + effect + settings）、`face` 卡面、`effect` 特效 / whole card, face only or effect only |
 | `face.background` | 铺满卡面；不写用城市背景 / fills the card; default is the city |
 | `face.frame` | PNG，约 7:10，中间挖空透明；不写用自带镭射边框，`title` / `rarity` 印在名牌上 / transparent window; default foil frame prints `title` / `rarity` |
 | `face.character` | 透明背景 PNG，站在卡底，超出边框的部分会伸出卡面；不写用会动的语核酱 / transparent PNG standing on the card bottom; default is the live LangCore |
 | `face.fit` | `scale` 0.3–2，`x` −500–500，`y` −700–500（卡面设计稿像素 / design pixels） |
-| `effect.pattern` | 镭射纹样 0–5：星芒、棱格、星河波纹、碎冰、斜纹箔、钻石格 |
-| `effect.material` | 材质 0–5：流沙、亚克力、碎冰、蚀刻箔、哑光 UV、标准卡 |
-| `effect.lighting` | 光照 0–3：画廊、轮廓光、暖金、月光 |
-| `effect.colors` | `#rrggbb`：`edgeSpec` `edgeBase` `metalTint` `aura` `sand1` `sand2` `part1` `part2`，以及 4 个 `sequins` |
-| `settings.back` | 衬底 0–2：影棚、黑曜、画廊 |
+| `effect.pattern` | 镭射纹样 0–5：星芒、棱格、星河波纹、碎冰、斜纹箔、钻石格 / Starburst, Prism grid, Cosmos waves, Cracked ice, Diagonal foil, Diamond lattice |
+| `effect.material` | 材质 0–5：流沙、亚克力、碎冰、蚀刻箔、哑光 UV、标准卡 / Quicksand, Acrylic, Cracked ice, Etched foil, Matte UV, Clean TCG |
+| `effect.lighting` | 光照 0–3：画廊、轮廓光、暖金、月光 / Gallery, Rim, Golden, Moonlit |
+| `effect.colors` | `#rrggbb`：`edgeSpec` `edgeBase` `metalTint` `aura` `sand1` `sand2` `part1` `part2`，以及 4 个 `sequins` / use `#rrggbb` for the named colors and four `sequins` entries |
+| `settings.back` | 衬底 0–2：影棚、黑曜、画廊 / Studio, Obsidian, Gallery |
 
 ## 安全规则 / Safety rules
 

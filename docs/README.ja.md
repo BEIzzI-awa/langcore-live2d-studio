@@ -13,12 +13,15 @@
 
 **[▶ Studio を開く](https://langcore-live2d-studio.togetherconsider.workers.dev/)**　·　[キャラを選ぶ](#キャラクター一覧)　·　[クイックスタート](#クイックスタート)　·　[Discord](https://discord.gg/8xuhXXWG8)
 
-**[QQ グループに参加 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**
+**[QQ グループに参加 · 1137322972](https://qm.qq.com/q/y1q9qcWsQa)**　·　**[WeChat · Live2D・ホロカードの有償制作](./wechat-contact.jpg)**
 
 <p align="center">
-  <a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="語核科技公式 WeChat インタビュー" width="50%" /></a>
-  <a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./qq-group.png" alt="QQグループ langcore-live2d-studio交流群 のQRコード、1137322972" width="25.91%" /></a>
+  <a href="https://mp.weixin.qq.com/s/B-A4C9KAOdot0ZRJD1IBAA"><img src="./wechat-feature.jpg" alt="語核科技公式 WeChat インタビュー" width="48%" /></a>
+  <a href="https://qm.qq.com/q/y1q9qcWsQa"><img src="./qq-group.png" alt="QQグループ langcore-live2d-studio交流群 のQRコード、1137322972" width="24.85%" /></a>
+  <a href="./wechat-contact.jpg"><img src="./wechat-contact.jpg" alt="Live2D・ホロカードの有償制作の相談用 WeChat QR コード" width="25.1%" /></a>
 </p>
+
+WeChat でスキャンして「绿蚁」を友達に追加できます。スマホでは原寸画像を保存し、WeChat のスキャンでアルバムから選択してください。
 
 </div>
 
@@ -76,6 +79,10 @@
 <a href="./langcore-design.jpg"><img src="./langcore-design.jpg" alt="表情、三面図、アクセサリーと配色" width="100%" /></a>
 
 ## クイックスタート
+
+キャラの切り替えと作者のリンクは左上のアイコンから開けます。**コマンド** または `⌘K` / `Ctrl+K` でツールを分類別に表示します。「すべて」または「編集」でパラメータ名や ID を入力して Enter を押すと、該当のスライダーに移動します。
+
+**範囲フィードバック** でモデルの一部を囲み、コメントを添えてコピーまたはダウンロードできます。**QQ 群** から招待を開いたり、番号 `1137322972` をコピーしたりできます。コメントや画像は自動送信されません。
 
 ```bash
 npm install
@@ -161,47 +168,52 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
   <a href="https://x.com/YoloEster114/status/2130903344223048012"><img src="./workshop/yoloester114.jpg" alt="唐奶蛙 · @YoloEster114" width="26.66%" /></a>
   <a href="https://x.com/zhu12588768/status/2130926710745079858"><img src="./workshop/zhu12588768.jpg" alt="一枚絵リグ · @zhu12588768" width="15.75%" /></a>
   <a href="https://x.com/bei351009016/status/2130868098966380893"><img src="./workshop/bei351009016.jpg" alt="ローカル Qwen · @bei351009016" width="25.80%" /></a>
-  <a href="https://www.bilibili.com/video/BV1GNCzzsEnb/"><img src="./workshop/bv1gnczzsenb.jpg" alt="制作過程 · BV1GNCzzsEnb" width="25.80%" /></a>
+  <a href="https://www.bilibili.com/video/BV1GNCzzsEnb/"><img src="./workshop/bv1gnczzsenb.jpg" alt="制作過程 · 叫她小仙女以冬" width="25.80%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./workshop/bv19ucezeecp.jpg" alt="大肥魚 · 银河系第三旋臂交通委" width="23.50%" /></a>
-  <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./workshop/bv1jechzqejp.jpg" alt="ふたご座 · Viderkiher1124" width="23.50%" /></a>
-  <a href="https://www.bilibili.com/video/BV193CpzLEaZ/"><img src="./workshop/bv193cpzleaz.jpg" alt="詩音 Sion · 刀鸽" width="23.50%" /></a>
-  <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./workshop/bv1z7chzpee9.jpg" alt="星月魔女 · 梦凛Estrella" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV19UCEzeEcp/"><img src="./workshop/bv19ucezeecp.jpg" alt="大肥魚 · 银河系第三旋臂交通委" width="23.00%" /></a>
+  <a href="https://www.bilibili.com/video/BV1JECHzQEjp/"><img src="./workshop/bv1jechzqejp.jpg" alt="ふたご座 · Viderkiher1124" width="23.00%" /></a>
+  <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./workshop/molinzzj-sunconure.jpg" alt="サンコニュア 2K · @Molinzzj" width="24.99%" /></a>
+  <a href="https://www.bilibili.com/video/BV193CpzLEaZ/"><img src="./workshop/bv193cpzleaz.jpg" alt="詩音 Sion · 刀鸽" width="23.00%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./workshop/bv1hmcjzdeyg.jpg" alt="大肥魚 WebGL2 · 奶茶味的香草" width="28.10%" /></a>
-  <a href="https://github.com/Molinzzj/langcore-live2d-studio"><img src="./workshop/molinzzj-sunconure.jpg" alt="サンコニュア 2K · @Molinzzj" width="30.53%" /></a>
-  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./workshop/rascal8023.jpg" alt="清原星羅 360° · @rascal8023" width="28.10%" /></a>
-  <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./workshop/yukidaruma05329.jpg" alt="龍角シスター · @yukidaruma05329" width="7.27%" /></a>
+  <a href="https://www.bilibili.com/video/BV1z7CHzpEe9/"><img src="./workshop/bv1z7chzpee9.jpg" alt="星月魔女 · 梦凛Estrella" width="28.85%" /></a>
+  <a href="https://www.bilibili.com/video/BV1HMCJzDEyG/"><img src="./workshop/bv1hmcjzdeyg.jpg" alt="大肥魚 WebGL2 · 奶茶味的香草" width="28.85%" /></a>
+  <a href="https://x.com/rascal8023/status/2131203467033403740"><img src="./workshop/rascal8023.jpg" alt="清原星羅 360° · @rascal8023" width="28.85%" /></a>
+  <a href="https://x.com/yukidaruma05329/status/2131211812389757137"><img src="./workshop/yukidaruma05329.jpg" alt="龍角シスター · @yukidaruma05329" width="7.46%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./workshop/bv1jjcwzfeqj.jpg" alt="手描き仕上げ OC · 一只星立" width="25.21%" /></a>
-  <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./workshop/xiaocaomiao.png" alt="小草喵 · @cyxc1124" width="22.69%" /></a>
-  <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./workshop/chifunghui.png" alt="Zankou · @ChifungHui" width="20.90%" /></a>
-  <a href="https://www.bilibili.com/video/BV1FDyczPEhb/"><img src="./workshop/bv1fdyczpehb.jpg" alt="吸血鬼セリア・87レイヤー · YOUTH_TH" width="25.21%" /></a>
+  <a href="https://www.bilibili.com/video/BV1JJCWzfEQj/"><img src="./workshop/bv1jjcwzfeqj.jpg" alt="手描き仕上げ OC · 一只星立" width="34.44%" /></a>
+  <a href="https://github.com/cyxc1124/xiaocaomiao-live2d"><img src="./workshop/xiaocaomiao.png" alt="小草喵 · @cyxc1124" width="31.00%" /></a>
+  <a href="https://x.com/ChifungHui/status/2131584288466587936"><img src="./workshop/chifunghui.png" alt="Zankou · @ChifungHui" width="28.56%" /></a>
 </p>
 <p align="center">
-  <a href="https://www.bilibili.com/video/BV1ZdyczfET5/"><img src="./workshop/bv1zdyczfet5.jpg" alt="斬魔大聖デモンベイン・アル・アジフ · Kamishiroアリス" width="20.56%" /></a>
-  <a href="https://www.bilibili.com/video/BV1n8ywziEYN/"><img src="./workshop/bv1n8ywzieyn.jpg" alt="Live2D・3形態切り替え · 冥花Lotus" width="20.56%" /></a>
-  <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./workshop/bv1nzcxzrex7.jpg" alt="ミキハキミ・Gemini ウェブ版 · 狸猫戴礼帽" width="20.56%" /></a>
-  <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./workshop/liuzi226308-ai.jpg" alt="4キャラクターパック · @liuzi226308-ai" width="32.32%" /></a>
+  <a href="https://www.bilibili.com/video/BV1FDyczPEhb/"><img src="./workshop/bv1fdyczpehb.jpg" alt="吸血鬼セリア・87レイヤー · YOUTH_TH" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1ZdyczfET5/"><img src="./workshop/bv1zdyczfet5.jpg" alt="斬魔大聖デモンベイン・アル・アジフ · Kamishiroアリス" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1n8ywziEYN/"><img src="./workshop/bv1n8ywzieyn.jpg" alt="Live2D・3形態切り替え · 冥花Lotus" width="23.50%" /></a>
+  <a href="https://www.bilibili.com/video/BV1NZCxzrEx7/"><img src="./workshop/bv1nzcxzrex7.jpg" alt="ミキハキミ・Gemini ウェブ版 · 狸猫戴礼帽" width="23.50%" /></a>
+</p>
+<p align="center">
+  <a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack"><img src="./workshop/liuzi226308-ai.jpg" alt="4キャラクターパック · @liuzi226308-ai" width="36.63%" /></a>
+  <a href="https://github.com/zhuiyingzi/saki-Live2d"><img src="./workshop/layer-study-48.svg" alt="綾瀬沙季・48レイヤーの制作記録 · @zhuiyingzi" width="23.30%" /></a>
+  <a href="https://t.bilibili.com/1280860815074787381"><img src="./workshop/marisa1130-elysia.jpg" alt="エリシア · 42レイヤー · marisa1130" width="20.97%" /></a>
+  <a href="https://x.com/SUTIESSSS/status/2131750677089300694"><img src="./workshop/sutiessss-whale.jpg" alt="子クジラ · 50パーツ · @SUTIESSSS" width="13.11%" /></a>
 </p>
 
 <details>
-<summary>作品と作者 (20)</summary>
+<summary>作品と作者 (23)</summary>
 
 <ol>
   <li><a href="https://x.com/YoloEster114/status/2130903344223048012">唐奶蛙</a> · @YoloEster114</li>
   <li><a href="https://x.com/zhu12588768/status/2130926710745079858">一枚絵リグ</a> · @zhu12588768</li>
   <li><a href="https://x.com/bei351009016/status/2130868098966380893">ローカル Qwen</a> · @bei351009016</li>
-  <li><a href="https://www.bilibili.com/video/BV1GNCzzsEnb/">制作過程</a> · BV1GNCzzsEnb</li>
+  <li><a href="https://www.bilibili.com/video/BV1GNCzzsEnb/">制作過程</a> · 叫她小仙女以冬</li>
   <li><a href="https://www.bilibili.com/video/BV19UCEzeEcp/">大肥魚</a> · 银河系第三旋臂交通委</li>
   <li><a href="https://www.bilibili.com/video/BV1JECHzQEjp/">ふたご座</a> · Viderkiher1124</li>
+  <li><a href="https://github.com/Molinzzj/langcore-live2d-studio">サンコニュア 2K</a> · @Molinzzj</li>
   <li><a href="https://www.bilibili.com/video/BV193CpzLEaZ/">詩音 Sion</a> · 刀鸽</li>
   <li><a href="https://www.bilibili.com/video/BV1z7CHzpEe9/">星月魔女</a> · 梦凛Estrella</li>
   <li><a href="https://www.bilibili.com/video/BV1HMCJzDEyG/">大肥魚 WebGL2</a> · 奶茶味的香草</li>
-  <li><a href="https://github.com/Molinzzj/langcore-live2d-studio">サンコニュア 2K</a> · @Molinzzj</li>
   <li><a href="https://x.com/rascal8023/status/2131203467033403740">清原星羅 360°</a> · @rascal8023</li>
   <li><a href="https://x.com/yukidaruma05329/status/2131211812389757137">龍角シスター</a> · @yukidaruma05329</li>
   <li><a href="https://www.bilibili.com/video/BV1JJCWzfEQj/">手描き仕上げ OC</a> · 一只星立</li>
@@ -212,6 +224,9 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
   <li><a href="https://www.bilibili.com/video/BV1n8ywziEYN/">Live2D・3形態切り替え</a> · 冥花Lotus</li>
   <li><a href="https://www.bilibili.com/video/BV1NZCxzrEx7/">ミキハキミ・Gemini ウェブ版</a> · 狸猫戴礼帽</li>
   <li><a href="https://github.com/liuzi226308-ai/langcore-live2d-workshop-pack">4キャラクターパック</a> · @liuzi226308-ai</li>
+  <li><a href="https://github.com/zhuiyingzi/saki-Live2d">綾瀬沙季・48レイヤーの制作記録</a> · @zhuiyingzi</li>
+  <li><a href="https://t.bilibili.com/1280860815074787381">エリシア · 42レイヤー</a> · marisa1130</li>
+  <li><a href="https://x.com/SUTIESSSS/status/2131750677089300694">子クジラ · 50パーツ</a> · @SUTIESSSS</li>
 </ol>
 </details>
 <!-- WORKSHOP_GRID_END -->
@@ -219,7 +234,7 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 <details>
 <summary>作品を投稿する</summary>
 
-**作品の投稿：** 動画か画像を Bilibili か X に投稿し、[Bilibili のコメント](https://www.bilibili.com/video/BV1vgCez2Ekv/) または [X のコメント](https://x.com/misakagogogo/status/2130546112713179347) で作者を @ してください。**工房の展示枠は先着順。**
+[創作工房 #49](https://github.com/Misakago/langcore-live2d-studio/discussions/49) に作品名、作者名、元の投稿やリポジトリのリンクを返信してください。[Bilibili](https://www.bilibili.com/video/BV1vgCez2Ekv/) や [X](https://x.com/misakagogogo/status/2130546112713179347) のコメント欄でも共有できます。画像は公開の許可があるものに限ります。[カプセル申請](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=05-capsule-slot.yml)は別途審査します。
 
 **Agent へ：** 完成したキャラクターをユーザーが気に入ったら、このスレッド用の投稿文（名前、使ったモデル、リンク、共有できる画像 1 枚）を提案できます。提案です。投稿は本人が頼んだときだけ。失敗したときは [キャラクター復刻 Issue](https://github.com/Misakago/langcore-live2d-studio/issues/new?template=04-character-remake.yml) を案内できます。
 
@@ -231,7 +246,7 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 
 - **Contributing**：[CONTRIBUTING.md](../.github/CONTRIBUTING.md) — `Fixes #N` のない PR は CI で失敗します。
 
-[AGPL-3.0](../LICENSE) · [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)
+コードは [AGPL-3.0](../LICENSE) です。同梱のキャラクターは[各パックのライセンス](../public/characters/CREDITS.md)をご確認ください。[自作モデル、書き出し ZIP、プレイヤーの配布条件](./ASSETS_LICENSE.md#original-characters)
 
 <details>
 <summary>Studio UI — 偶然ではない</summary>
@@ -240,12 +255,10 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 
 <table>
 <tr>
-<th>本プロジェクト</th>
-<th><a href="https://github.com/lobehub/lobehub-live2d-studio">LobeHub</a></th>
+<th colspan="2">本プロジェクト</th>
 </tr>
 <tr>
-<td><img src="./studio-desktop.png" alt="LangCore Live2D Studio 原版 UI" /></td>
-<td><img src="./compare-studio-lobehub.jpg" alt="lobehub/lobehub-live2d-studio" /></td>
+<td colspan="2" align="center"><img width="60%" src="./studio-desktop.png" alt="LangCore Live2D Studio 原版 UI" /></td>
 </tr>
 <tr>
 <th>PixTV（商用）</th>
@@ -256,8 +269,6 @@ Nano Banana 3 で 1 枚の設定画を 47 層に分解。WebGL2 で変形し、M
 <td><img src="./compare-studio-mixel.jpg" alt="Mixel 商用ページ" /></td>
 </tr>
 </table>
-
-[lobehub/lobehub-live2d-studio](https://github.com/lobehub/lobehub-live2d-studio) が暗色三欄（パラメータ / レイヤー / 物理、双击滑块可重置）。README / `NOTICE.md` は本リポジトリを「ライセンスファイルがないのでコードはコピーしていない」と書いている。誤りである。コードは [AGPL-3.0](../LICENSE)、アセットは [CC BY-NC-ND 4.0](./ASSETS_LICENSE.md)。その一文を直してほしい（[issue #1](https://github.com/lobehub/lobehub-live2d-studio/issues/1)）。
 
 [PixTV — AI Live 2D](https://www.pixtv.ai/ai-live-2d) は **Pricing** 付き商用。三欄レイアウト、表情チップ、Parameters / Layers / Physics、**「Double-click a slider to reset it」**、smoothing **0.35** / gain **1.15**。
 

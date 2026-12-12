@@ -1,4 +1,5 @@
 import { ChevronDown, Palette } from 'lucide-react';
+import { OptionMenu } from './OptionMenu';
 import { useI18n } from '../i18n/translations';
 import { MD3_BACKDROPS, md3BackdropLabel, type Md3Backdrop } from '../stage/md3Backdrops';
 
@@ -11,24 +12,39 @@ interface Props {
 
 export function Md3BackdropSelect({ expanded, current, onSelect, onRestore }: Props) {
   const { t } = useI18n();
+  const icon = current ? (
+    <span aria-hidden className="size-3.5 shrink-0 rounded-full border border-[var(--md-sys-color-outline)]"
+      style={{ backgroundColor: current.color }} />
+  ) : <Palette size={14} />;
+  if (!expanded) {
+    return (
+      <OptionMenu
+        ariaLabel={t.bgMd3Select}
+        title={current ? `${t.bgMd3Select} · ${t.bgColors[current.id]} ${current.color}` : t.bgMd3Select}
+        label={current ? t.bgColors[current.id] : t.bgMd3}
+        icon={icon}
+        highlighted={!!current}
+        items={[
+          ...MD3_BACKDROPS.map((item) => ({
+            id: item.id, label: t.bgColors[item.id], swatch: item.color,
+            active: current?.id === item.id, onSelect: () => onSelect(item.id),
+          })),
+          ...(current && onRestore ? [{ id: 'restore', label: t.bgRestore, onSelect: onRestore }] : []),
+        ]}
+      />
+    );
+  }
   return (
-    <label
-      className="md3-interactive relative flex shrink-0 items-center justify-center gap-1 rounded-full border h-8.5 px-2 pointer-coarse:min-h-11 focus-within:outline-2 focus-within:outline-offset-2"
-      data-tooltip={current ? `${t.bgMd3Select} · ${t.bgColors[current.id]} ${current.color}` : t.bgMd3Select}
-      style={{
-        borderColor: 'var(--md-sys-color-outline-variant)',
-        background: current ? 'var(--md-sys-color-primary-container)' : 'var(--md-sys-color-surface-container)',
-        color: current ? 'var(--md-sys-color-on-primary-container)' : 'var(--md-sys-color-on-surface-variant)',
-      }}
-    >
-      {current ? (
-        <span className="size-4 rounded-full border" style={{ background: current.color, borderColor: 'var(--md-sys-color-outline)' }} />
-      ) : <Palette size={16} />}
-      {expanded && (current ? t.bgColors[current.id] : t.bgMd3)}
-      <ChevronDown size={13} />
+    <label>
+      {icon}
+      <span>{t.bgMd3Select}
+        <small className="block text-[var(--md-sys-color-on-surface-variant)]">
+          {current ? t.bgColors[current.id] : t.bgMd3}
+        </small>
+      </span>
+      <ChevronDown />
       <select
         aria-label={t.bgMd3Select}
-        className="absolute inset-0 size-full opacity-0 cursor-pointer text-base"
         value={current?.id ?? ''}
         onKeyDown={(event) => event.stopPropagation()}
         onChange={(event) => {

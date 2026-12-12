@@ -11,6 +11,10 @@ import {
 import type { RigBustConfig, EyeGazeConfig } from '../characters/types';
 import { resolveCanvasPixelCoords } from '../types/petBridge';
 import { evalBezierPath1D, evalCubicWarpDeltaInto } from './bezierWarp';
+import {
+  CROWN_DEPTH_X, CROWN_DEPTH_Y, CROWN_PERSPECTIVE,
+  hairRootBand, hairRootWeight, type HairRootBand,
+} from './hairRoots';
 import { applyGripOffsetInPlace, gripAxisBreaks, sampleGridInto, type GripGridMesh } from './gripBinding';
 import { HAIR_KEYFORMS, hairKeyformOffset, type HairKind } from './hairKeyforms';
 import {
@@ -684,6 +688,7 @@ interface UnifiedRigAnchors {
   skirtY: number;
   skirtW: number;
   skirtH: number;
+  hairRoots: HairRootBand | null;
   hasBackHairBounds: boolean;
   backHairTopY: number;
   backHairH: number;
@@ -1439,6 +1444,11 @@ function computeUnifiedAnchors(
     skirtY: skirtPart ? skirtPart.meta.bounds.y : 0,
     skirtW: skirtPart ? Math.max(1, skirtPart.meta.bounds.w) : 1,
     skirtH: skirtPart ? Math.max(1, skirtPart.meta.bounds.h) : 1,
+    hairRoots: hairRootBand(
+      bangsMain?.meta.bounds,
+      backHairCore?.meta.bounds,
+      (manifest.eyeLCenter[1] + manifest.eyeRCenter[1]) * 0.5,
+    ),
     hasBackHairBounds: Boolean(backHairCore),
     backHairTopY: backHairCore ? backHairCore.meta.bounds.y : 0,
     backHairH: backHairCore ? Math.max(1, backHairCore.meta.bounds.h) : 1,
@@ -1814,9 +1824,10 @@ export class Live2DWebGLRenderer {
 
   public async loadRig(
     manifest: RigManifest,
-    renderConfig: CharacterRenderConfig = DEFAULT_RENDER_CONFIG
+    renderConfig: CharacterRenderConfig = DEFAULT_RENDER_CONFIG,
+    signal?: AbortSignal
   ): Promise<void> {
-    if (this.contextLost) return;
+    if (this.contextLost || this.disposed || signal?.aborted) return;
     const gl = this.gl;
     const version = ++this.loadVersion;
     const cacheKey = this.getRigCacheKey(manifest);
@@ -1833,7 +1844,9 @@ export class Live2DWebGLRenderer {
 
     const sorted = [...manifest.parts].sort((a, b) => a.zIndex - b.zIndex);
     const images = await Promise.all(sorted.map((p) => loadImage(p.src)));
-    if (this.disposed || this.contextLost || version !== this.loadVersion) return;
+    // A newer selection can still be fetching its manifest. In that window
+    // loadVersion alone cannot tell that this image batch was cancelled.
+    if (signal?.aborted || this.disposed || this.contextLost || version !== this.loadVersion) return;
 
     const recheckIdx = this.rigCache.findIndex((c) => c.key === cacheKey);
     if (recheckIdx >= 0) {
@@ -2571,6 +2584,18 @@ export class Live2DWebGLRenderer {
     this.tmpY += below * (1 - this.fCosHeadRoll) * weight * 0.58;
   }
 
+  private applyHairTransformInPlace(
+    x: number, y: number, rootWeight: number,
+    depthX: number, depthY: number, perspective: number,
+  ): void {
+    this.applyHeadTransformInPlace(
+      x, y,
+      depthX + (CROWN_DEPTH_X - depthX) * rootWeight,
+      depthY + (CROWN_DEPTH_Y - depthY) * rootWeight,
+      perspective + (CROWN_PERSPECTIVE - perspective) * rootWeight,
+    );
+  }
+
   private applyNeckDeformInPlace(xIn: number, yIn: number): void {
     const neckT = Math.max(0, Math.min(1.4, (this.fNeckCollarY - yIn) / this.fNeckSpan));
     if (neckT <= 0.0001) {
@@ -2973,6 +2998,7 @@ export class Live2DWebGLRenderer {
     const sideParentRootY = isLeftPart
       ? anchors.hasSideHairL ? anchors.sideHairLRootY : rootY
       : anchors.hasSideHairR ? anchors.sideHairRRootY : rootY;
+    const hasSideParent = isLeftPart ? anchors.hasSideHairL : anchors.hasSideHairR;
     const sideParentTopY = isLeftPart
       ? anchors.hasSideHairL ? anchors.sideHairLTopY : b.y
       : anchors.hasSideHairR ? anchors.sideHairRTopY : b.y;
@@ -3302,7 +3328,7 @@ export class Live2DWebGLRenderer {
             x = bx0 + (x - bx0) * free;
             y = by0 + (y - by0) * free;
           }
-          this.applyHeadTransformInPlace(x, y, -0.45, -0.32, 0.04);
+          this.applyHairTransformInPlace(x, y, hairRootWeight(anchors.hairRoots, by0, v), -0.45, -0.32, 0.04);
           this.relaxHairInPlace(by0);
           x = this.tmpX;
           y = this.tmpY;
@@ -3327,7 +3353,7 @@ export class Live2DWebGLRenderer {
             x = bx0 + (x - bx0) * free;
             y = by0 + (y - by0) * free;
           }
-          this.applyHeadTransformInPlace(x, y, -0.45, -0.32, 0.04);
+          this.applyHairTransformInPlace(x, y, hairRootWeight(anchors.hairRoots, by0, gv), -0.45, -0.32, 0.04);
           this.relaxHairInPlace(by0);
           x = this.tmpX;
           y = this.tmpY;
@@ -3372,7 +3398,7 @@ export class Live2DWebGLRenderer {
             y += p.ParamCatEarBounce * 2.0 * edgeFlex - breath * 1.0 * (1 - v);
             this.rotate2DInPlace(x, y, hdRootX, hdRootY, p.ParamCatEarBounce * 0.025);
           }
-          this.applyHeadTransformInPlace(this.tmpX, this.tmpY, 0.38, 0.68, 0.048);
+          this.applyHeadTransformInPlace(this.tmpX, this.tmpY, CROWN_DEPTH_X, CROWN_DEPTH_Y, CROWN_PERSPECTIVE);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -3746,7 +3772,8 @@ export class Live2DWebGLRenderer {
           this.rotate2DInPlace(x, y, sideParentRootX, sideParentRootY, -p.ParamHairSide1 * 0.05 * free);
           const sideSign = isLeftPart ? 1 : -1;
           const parallaxX = 0.76 + ax * sideSign * 0.12;
-          this.applyHeadTransformInPlace(this.tmpX, this.tmpY, parallaxX, 0.76, 0.05);
+          const rootWeight = hairRootWeight(anchors.hairRoots, by0, hasSideParent ? gv : 0);
+          this.applyHairTransformInPlace(this.tmpX, this.tmpY, rootWeight, parallaxX, 0.76, 0.05);
           this.relaxHairInPlace(by0);
           x = this.tmpX;
           y = this.tmpY;
@@ -3760,7 +3787,7 @@ export class Live2DWebGLRenderer {
           const phaseScale = 1 + strandLag * 0.4;
           x += p.ParamHairFront * 15 * tipW * phaseScale * (this.skull.active ? this.skull.strandWeight(bx0, by0) : 1);
           y -= Math.abs(p.ParamHairFront) * 2.8 * tipW;
-          this.applyHeadTransformInPlace(x, y, 0.88, 0.82, 0.05);
+          this.applyHairTransformInPlace(x, y, hairRootWeight(anchors.hairRoots, by0, gv), 0.88, 0.82, 0.05);
           x = this.tmpX;
           y = this.tmpY;
           break;
@@ -4184,7 +4211,7 @@ export class Live2DWebGLRenderer {
         this.setStencilTest(false);
       }
 
-      // Anime Pass 2: Translucent "透眉 & 透眼" Over-Bangs Pass (runs ONCE after the last drawn bangs strand!)
+      // Anime Pass 2: Translucent "see-through brows & eyes" Over-Bangs Pass (runs ONCE after the last drawn bangs strand!)
       if (
         bangsPlan.overBangsTriggerPartId !== null &&
         part.meta.id === bangsPlan.overBangsTriggerPartId

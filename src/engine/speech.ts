@@ -1,12 +1,12 @@
 /**
- * 语音朗读引擎（可插拔 Provider）
+ * Speech playback engine (pluggable provider)
  *
- * - `browser`：浏览器内置 Web Speech API，零配置、免密钥，但拿不到音频流，
- *   口型由 `viseme.ts` 的文本时间轴驱动，并用 `boundary` 事件重新对齐。
- * - `cloud`：OpenAI 兼容的 `/audio/speech` 接口，拿到真实音频后按实际时长
- *   缩放时间轴，并叠加 AnalyserNode 音量包络，口型最准。
+ * - `browser`: the built-in Web Speech API. Zero setup, no key, but no audio stream, so
+ *   visemes come from the text timeline in `viseme.ts` and are realigned by `boundary` events.
+ * - `cloud`: an OpenAI-compatible `/audio/speech` endpoint. Real audio lets the timeline scale
+ *   to the actual duration and the AnalyserNode loudness envelope gives the most accurate mouth.
  *
- * 渲染循环每帧调用 `sampleMouth()` 取当前口型，与面捕/音频口型互不干扰。
+ * The render loop calls `sampleMouth()` every frame; it never fights face tracking or audio lip sync.
  */
 
 import {
@@ -25,19 +25,21 @@ import {
   type VisemeTimeline,
 } from './viseme.ts';
 
+import { speechEndpoint, speechEndpointChanged } from './speechEndpoint.ts';
+
 export type SpeechEngineId = 'browser' | 'cloud';
 export type SpeechStatus = 'idle' | 'preparing' | 'speaking' | 'error';
-export type SpeechErrorCode = 'unsupported' | 'config' | 'network' | 'timeout' | 'unknown';
+export type SpeechErrorCode = 'unsupported' | 'config' | 'network' | 'auth' | 'timeout' | 'unknown';
 
 export interface SpeechSettings {
   engine: SpeechEngineId;
-  /** 语速，1 为正常 */
+  /** Speaking rate, 1 = normal */
   rate: number;
-  /** 音高，仅浏览器引擎有效 */
+  /** Pitch, browser engine only */
   pitch: number;
-  /** 口型变化速度倍率（0.3–1.5，越小越柔和舒缓，默认 0.65） */
+  /** Mouth-shape response multiplier (0.3–1.5; lower is softer and slower; default 0.65) */
   lipSpeed: number;
-  /** 浏览器音色 voiceURI，空串表示自动匹配 */
+  /** Browser voice voiceURI; an empty string means auto-match */
   voiceURI: string;
   cloudBaseUrl: string;
   cloudApiKey: string;
@@ -50,7 +52,7 @@ export interface MouthShape {
   form: number;
   funnel: number;
   pucker: number;
-  /** 当前语音能量 [0..1]，可用于驱动轻微说话点头与眉部律动 */
+  /** Current speech energy [0..1], usable for a subtle talking nod and brow motion */
   energy?: number;
 }
 
@@ -58,7 +60,7 @@ export interface SpeechVoiceOption {
   voiceURI: string;
   label: string;
   lang: string;
-  /** 系统本地音色为 true；Chrome 的 Google 网络音色为 false（不触发 boundary 事件） */
+  /** true for local system voices; false for Chrome's Google network voices (they emit no boundary events) */
   local: boolean;
 }
 
@@ -76,13 +78,13 @@ export interface SpeechUiState {
 }
 
 export interface SpeechEngineOptions {
-  /** 云端 TTS 请求（含读取响应体）超时毫秒数，默认 30000 */
+  /** Timeout in ms for the cloud TTS request (including reading the body); default 30000 */
   cloudTimeoutMs?: number;
-  /** AudioContext.resume() 最长等待毫秒数，默认 1500 */
+  /** Maximum wait in ms for AudioContext.resume(); default 1500 */
   audioResumeTimeoutMs?: number;
-  /** 可选自定义 fetch（便于单测注入） */
+  /** Optional custom fetch (for unit-test injection) */
   fetchImpl?: typeof fetch;
-  /** 可选自定义 AudioContext 构造器（便于单测注入） */
+  /** Optional custom AudioContext constructor (for unit-test injection) */
   audioContextCtor?: typeof AudioContext;
 }
 
@@ -100,7 +102,7 @@ const DEFAULT_SETTINGS: SpeechSettings = {
   cloudVoice: 'alloy',
 };
 
-/** 与 `VOWEL_PRESETS` 保持一致的 AIUEO 口型 */
+/** AIUEO mouth shapes matching `VOWEL_PRESETS` */
 const VISEME_SHAPES: Record<Viseme, MouthShape> = {
   REST: { open: 0, form: 0.25, funnel: 0, pucker: 0 },
   A: { open: 0.95, form: 0.45, funnel: 0.15, pucker: 0 },
@@ -112,14 +114,14 @@ const VISEME_SHAPES: Record<Viseme, MouthShape> = {
 
 const START_TIMEOUT_MS = 6000;
 const RELEASE_MS = 180;
-/** 合成器状态轮询间隔：用于兜底不触发 onstart / onend 的网络音色 */
+/** Synthesizer poll interval, a fallback for network voices that never fire onstart / onend */
 const POLL_MS = 60;
-/** 已开始朗读后，合成器静默多久视为该分块结束 */
+/** After speech starts, how long the synthesizer may stay quiet before the chunk counts as done */
 const QUIET_END_MS = 700;
 const MAX_START_RETRIES = 3;
-/** 云端 TTS 网络请求与响应体读取超时上限 */
+/** Upper bound for the cloud TTS request and response body read */
 export const CLOUD_REQUEST_TIMEOUT_MS = 30_000;
-/** Safari/iOS 脱离手势时 AudioContext.resume() 保护性等待上限 */
+/** Protective cap for AudioContext.resume() when Safari/iOS is outside a gesture */
 export const AUDIO_RESUME_TIMEOUT_MS = 1_500;
 
 function safeResumeAudioContext(ctx: AudioContext): Promise<void> {
@@ -190,11 +192,12 @@ function loadSettings(): SpeechSettings {
 
 function detectLang(text: string): string {
   if (/[\u3040-\u30ff]/.test(text)) return 'ja-JP';
+  if (/[\uac00-\ud7af]/.test(text)) return 'ko-KR';
   if (/[\u3400-\u9fff\uf900-\ufaff]/.test(text)) return 'zh-CN';
   return 'en-US';
 }
 
-/** 按句切分，规避 Chrome 长句朗读被截断的问题 */
+/** Split by sentence to avoid Chrome truncating long utterances */
 function splitChunks(text: string, maxLen = 110): string[] {
   const out: string[] = [];
   let buf = '';
@@ -215,6 +218,8 @@ interface SpeechChunk {
 }
 
 export class SpeechEngine {
+  // Keep unsent text across panel switches and viewport changes, in memory only.
+  draft = '';
   private settings: SpeechSettings;
   private status: SpeechStatus = 'idle';
   private error: SpeechErrorInfo | null = null;
@@ -223,7 +228,7 @@ export class SpeechEngine {
   private readonly listeners = new Set<() => void>();
   private snapshot: SpeechUiState;
 
-  /** 每次 speak/stop 递增，用于丢弃过期的异步回调 */
+  /** Incremented on every speak/stop to discard stale async callbacks */
   private token = 0;
 
   private timeline: VisemeTimeline | null = null;
@@ -237,11 +242,11 @@ export class SpeechEngine {
   private startRetries = 0;
   private pollTimer = 0;
   private chunkDone = false;
-  /** 分块已提交给合成器、但还没出声（网络音色启动有延迟） */
+  /** Chunk handed to the synthesizer but not audible yet (network voices start slowly) */
   private awaitingStart = false;
-  /** 当前分块是否收到过 boundary 事件（网络音色通常没有） */
+  /** Whether the current chunk saw a boundary event (network voices usually do not) */
   private chunkHadBoundary = false;
-  /** 该音色是否支持 boundary；不支持时用实测语速修正估算时间轴 */
+  /** Whether the voice supports boundary; if not, the estimated timeline is corrected by the measured pace */
   private voiceHasBoundary = false;
   private paceScale = 1;
   private readonly shape: MouthShape = { open: 0, form: 0.25, funnel: 0, pucker: 0, energy: 0 };
@@ -297,13 +302,17 @@ export class SpeechEngine {
   }
 
   public updateSettings(patch: Partial<SpeechSettings>): void {
+    const endpointChanged = patch.cloudBaseUrl !== undefined &&
+      speechEndpointChanged(this.settings.cloudBaseUrl, patch.cloudBaseUrl);
     this.settings = { ...this.settings, ...patch };
+    // A preset or a custom URL must never inherit another endpoint's credential.
+    if (endpointChanged && patch.cloudApiKey === undefined) this.settings.cloudApiKey = '';
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(this.settings));
     } catch {
-      // 隐私模式下 localStorage 不可用，忽略
+      // localStorage is unavailable in private mode; ignore
     }
-    if (patch.engine && this.status !== 'idle') {
+    if (this.status === 'error' || ((patch.engine || endpointChanged) && this.status !== 'idle')) {
       this.stop();
       return;
     }
@@ -347,12 +356,13 @@ export class SpeechEngine {
   }
 
   /**
-   * 每帧调用。正在朗读（或收尾的 180ms 内）时返回 true，并把平滑后的口型写入 `out`。
+   * Called every frame. Returns true while speaking (or during the 180ms release) and writes the
+   * smoothed mouth shape into `out`.
    */
   public sampleMouth(out: MouthShape, dtSec: number): boolean {
     const now = performance.now();
     if (!this.speaking) {
-      // 排队等出声时不能清时间轴：网络音色启动慢，清掉后口型就再也不动了
+      // Do not clear the timeline while waiting for sound: network voices start slowly and the mouth would freeze
       if (!this.awaitingStart && (!this.timeline || now > this.endAt + RELEASE_MS)) {
         this.timeline = null;
         return false;
@@ -369,7 +379,7 @@ export class SpeechEngine {
 
     if (this.speaking) {
       if (this.audioAnalysis && this.ctx) {
-        // 云端 TTS 真实音频时钟 + 42ms 视觉提前量（Lookahead）+ 预扫描波形 VAD + 实时 FFT 共振峰微调
+        // Cloud TTS real audio clock + 42ms visual lookahead + pre-scanned waveform VAD + live FFT formant correction
         const LOOKAHEAD_MS = 42;
         const playMs = Math.max(0, (this.ctx.currentTime - this.audioStartCtxTime) * 1000);
         const lookFrame = sampleAudioFrame(this.audioAnalysis, playMs + LOOKAHEAD_MS);
@@ -385,7 +395,7 @@ export class SpeechEngine {
           const target = VISEME_SHAPES[viseme];
           const formant = this.readFormantCues();
 
-          // 如果文本估到短停顿但音频实际在发声（如语气词/笑声），给自然柔和的开口兜底
+          // If the text expected a short pause but the audio is still voiced (interjections, laughter), fall back to a natural soft opening
           if (viseme === 'REST' && voiceEnv > 0.22) {
             tOpen = clamp(voiceEnv * 0.62, 0, 0.72);
             tForm = 0.25 + formant.formBias * 0.35;
@@ -398,13 +408,13 @@ export class SpeechEngine {
             tPucker = target.pucker;
           }
 
-          // 真实音量包络调制（零托底，轻声收小、重音放大）+ 齿擦音（s/sh/x/f）自动收小下巴开度
+          // Real loudness envelope (no floor: quiet shrinks, accents grow) + sibilants (s/sh/x/f) auto-close the jaw
           const loudnessGain = 0.24 + 0.88 * voiceEnv;
           const sib = Math.max(lookFrame.sibilant, formant.sibilance * formant.confidence);
           const sibDamp = 1 - sib * 0.42;
           tOpen = clamp(tOpen * loudnessGain * sibDamp, 0, 1);
 
-          // 叠加约 18% 实时频谱共振峰微调，保留拼音口型准确度的同时增强声学灵动感
+          // Blend in ~18% live formant correction: keeps pinyin accuracy while adding acoustic liveliness
           if (formant.confidence > 0.18) {
             const blend = 0.18 * formant.confidence;
             tForm = clamp(tForm + (formant.formBias * 0.55 - tForm) * blend, -1, 1);
@@ -414,7 +424,7 @@ export class SpeechEngine {
           targetEnergy = voiceEnv;
         }
       } else if (this.isAudioAudible()) {
-        // 浏览器内置 TTS：始终按真实 1.0x 进度走（保留 boundary 校准）+ 35ms 视觉提前量
+        // Built-in browser TTS: always run at the real 1.0x pace (keeping boundary calibration) + 35ms visual lookahead
         const elapsedRaw = Math.max(0, now - this.startedAt - this.shiftMs + 35);
         const total = this.timeline.totalMs;
         const elapsed = total > 0 && elapsedRaw > total ? elapsedRaw % total : elapsedRaw;
@@ -433,8 +443,8 @@ export class SpeechEngine {
       }
     }
 
-    // 非对称肌肉动力学：开口利落（快 Attack），闭口柔和（慢 Release），静音停顿干脆收拢
-    // lipSpeed 只调肌肉响应柔和度，不再拖慢时间轴导致音画脱节
+    // Asymmetric muscle dynamics: crisp opening (fast attack), soft closing (slow release), tight on silent pauses
+    // lipSpeed only softens the muscle response; it no longer slows the timeline and desyncs audio and picture
     const lipSpeed = clamp(this.settings.lipSpeed ?? 0.75, 0.3, 1.5);
     const dt = Math.max(0.001, dtSec);
     const kOpenUp = 13 + 15 * lipSpeed;
@@ -461,8 +471,8 @@ export class SpeechEngine {
   }
 
   /**
-   * 当前是否真的有声音在播。云端引擎用 AnalyserNode 判断；
-   * 浏览器引擎直接读 `speechSynthesis.speaking`（本地/网络音色都准）。
+   * Whether sound is actually playing. The cloud engine checks the AnalyserNode;
+   * the browser engine reads `speechSynthesis.speaking` (accurate for local and network voices).
    */
   private isAudioAudible(): boolean {
     if (this.analyser) return true;
@@ -526,7 +536,7 @@ export class SpeechEngine {
     this.startTimer = window.setTimeout(() => {
       if (token !== this.token || this.speaking) return;
       const synth = window.speechSynthesis;
-      // 网络音色（Chrome 的 Google 语音）启动慢，甚至不触发 onstart：合成器仍在排队就再等一轮
+      // Network voices (Chrome's Google voices) start slowly and may never fire onstart: if the synthesizer is still queued, wait one more round
       if (synth.speaking) {
         this.markBrowserStarted(token);
         return;
@@ -536,6 +546,7 @@ export class SpeechEngine {
         this.armStartTimer(token);
         return;
       }
+      this.token += 1;
       this.teardownPlayback();
       this.endAt = performance.now();
       this.setStatus('error', { code: 'timeout', message: 'speech start timeout' });
@@ -550,8 +561,8 @@ export class SpeechEngine {
   }
 
   /**
-   * 标记「已经开始出声」。Chrome 的 Google 网络音色常常不触发 `onstart`，
-   * 只靠事件的话口型会完全不动，所以事件、boundary、合成器状态三条路都要认。
+   * Marks the utterance as audible. Chrome's Google network voices often skip `onstart`, so
+   * relying on events alone would freeze the mouth; events, boundary and synthesizer state all count.
    */
   private markBrowserStarted(token: number): void {
     if (token !== this.token) return;
@@ -569,8 +580,8 @@ export class SpeechEngine {
     this.chunkDone = true;
     this.stopWatchdog();
 
-    // 没有 boundary 的音色（Chrome 的 Google 语音）无法逐字对齐，
-    // 用这一块「实际时长 / 估算时长」修正后续分块的语速，避免口型越走越快
+    // Voices without boundary (Chrome's Google voices) cannot align per character;
+    // correct the pace of later chunks by this chunk's actual / estimated duration so the mouth does not drift fast
     const chunk = this.chunks[this.chunkIndex];
     if (chunk && this.speaking && !this.chunkHadBoundary) {
       const actualMs = performance.now() - this.startedAt;
@@ -586,7 +597,7 @@ export class SpeechEngine {
     this.speakChunk(token);
   }
 
-  /** 轮询 speechSynthesis 状态，兜底缺失的 onstart / onend 事件 */
+  /** Polls speechSynthesis state as a fallback for missing onstart / onend events */
   private startWatchdog(token: number): void {
     this.stopWatchdog();
     let quietMs = 0;
@@ -623,6 +634,7 @@ export class SpeechEngine {
 
     const chunks: SpeechChunk[] = [];
     for (const piece of splitChunks(text)) {
+      if (token !== this.token) return;
       const timeline = await buildVisemeTimeline(piece, this.settings.rate);
       chunks.push({ text: piece, timeline });
     }
@@ -643,7 +655,7 @@ export class SpeechEngine {
       return;
     }
 
-    // 每个分块独立计时：网络音色分块之间会有明显停顿，不能沿用上一块的起点
+    // Time each chunk independently: network voices pause noticeably between chunks, so the previous start does not carry over
     this.timeline = this.voiceHasBoundary
       ? chunk.timeline
       : scaleTimeline(chunk.timeline, this.paceScale);
@@ -684,7 +696,11 @@ export class SpeechEngine {
 
     utter.onerror = (e: SpeechSynthesisErrorEvent) => {
       if (token !== this.token) return;
-      if (e.error === 'canceled' || e.error === 'interrupted') return;
+      if (e.error === 'canceled' || e.error === 'interrupted') {
+        this.finish();
+        return;
+      }
+      this.token += 1;
       this.teardownPlayback();
       this.endAt = performance.now();
       this.setStatus('error', { code: 'unknown', message: `speechSynthesis: ${e.error}` });
@@ -692,9 +708,16 @@ export class SpeechEngine {
 
     this.armStartTimer(token);
     this.startWatchdog(token);
-    // cancel() 之后立刻 speak() 在部分 Chromium 版本会被丢弃，延后一拍更稳
+    // speak() right after cancel() is dropped on some Chromium versions; one tick later is safer
     window.setTimeout(() => {
-      if (token === this.token) synth.speak(utter);
+      if (token !== this.token) return;
+      try {
+        synth.speak(utter);
+      } catch (err) {
+        this.token += 1;
+        this.teardownPlayback();
+        this.setStatus('error', toSpeechError(err));
+      }
     }, 30);
   }
 
@@ -721,13 +744,14 @@ export class SpeechEngine {
 
   private async speakCloud(text: string, token: number): Promise<void> {
     const { cloudBaseUrl, cloudApiKey, cloudModel, cloudVoice, rate } = this.settings;
-    const base = cloudBaseUrl.trim().replace(/\/+$/, '');
+    const endpoint = speechEndpoint(cloudBaseUrl);
     const key = cloudApiKey.trim();
-    if (!base) throw new SpeechError('config', 'missing endpoint');
+    if (!endpoint) throw new SpeechError('config', 'missing endpoint');
     if (!key) throw new SpeechError('config', 'missing API key');
 
-    // 在首个 await 之前（仍处于用户点击/按键同步手势栈内）创建并预解锁 AudioContext，
-    // 并立即挂到 this.ctx，确保 Safari/iOS 不因手势过期而永久挂起，且后续任意异常都不会泄漏上下文。
+    // Create and pre-unlock the AudioContext before the first await (still inside the user's
+    // click/key gesture stack) and attach it to this.ctx immediately, so Safari/iOS never hangs on
+    // an expired gesture and any later error cannot leak the context.
     const Ctor = this.resolveAudioContextCtor();
     if (!Ctor) throw new SpeechError('unsupported', 'AudioContext unavailable');
 
@@ -761,7 +785,6 @@ export class SpeechEngine {
       }
     };
 
-    const requestUrl = `${base}/audio/speech`;
     const requestInit: RequestInit = {
       method: 'POST',
       headers: {
@@ -780,8 +803,8 @@ export class SpeechEngine {
     let buffer: ArrayBuffer;
     try {
       const res = await (this.fetchImpl
-        ? this.fetchImpl(requestUrl, requestInit)
-        : globalThis.fetch(requestUrl, requestInit));
+        ? this.fetchImpl(endpoint, requestInit)
+        : globalThis.fetch(endpoint, requestInit));
 
       if (token !== this.token || controller.signal.aborted) {
         void res.body?.cancel?.().catch(() => undefined);
@@ -792,10 +815,10 @@ export class SpeechEngine {
       }
 
       if (!res.ok) {
-        const detail = await res.text().catch(() => '');
-        if (timedOut && token === this.token) throw new SpeechError('timeout', 'cloud TTS request timed out');
-        if (token !== this.token || controller.signal.aborted) return;
-        throw new SpeechError('network', `HTTP ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`);
+        // An error response can echo the private text or provider credential.
+        void res.body?.cancel?.().catch(() => undefined);
+        const code = res.status === 401 || res.status === 403 ? 'auth' : 'network';
+        throw new SpeechError(code, `HTTP ${res.status}`);
       }
 
       buffer = await res.arrayBuffer();
@@ -803,7 +826,7 @@ export class SpeechEngine {
       if (err instanceof SpeechError) throw err;
       if (timedOut && token === this.token) throw new SpeechError('timeout', 'cloud TTS request timed out');
       if (token !== this.token || controller.signal.aborted) return;
-      throw new SpeechError('network', err instanceof Error && err.message ? err.message : String(err));
+      throw new SpeechError('network', 'Speech request failed');
     } finally {
       clearLocalTimeout();
     }
@@ -904,7 +927,7 @@ export class SpeechEngine {
       try {
         window.speechSynthesis.cancel();
       } catch {
-        // 忽略
+        // Ignore
       }
     }
 
@@ -913,7 +936,7 @@ export class SpeechEngine {
         this.source.onended = null;
         this.source.stop();
       } catch {
-        // 尚未 start 时 stop() 会抛错，忽略
+        // stop() throws before start; ignore
       }
       this.source = null;
     }
@@ -929,7 +952,7 @@ export class SpeechEngine {
         try {
           void Promise.resolve(ctx.close()).catch(() => undefined);
         } catch {
-          // 忽略
+          // Ignore
         }
       }
     }
