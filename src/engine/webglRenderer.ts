@@ -788,7 +788,9 @@ uniform vec3 u_nose;     // projected nose tip (rig px), interocular span (rig p
 uniform vec2 u_noseAxis; // cos/sin of the eye line after head roll
 uniform vec2 u_faceEdge[24]; // front face outline (left, right) per row, span units
 uniform vec3 u_faceRows;     // top, bottom row, 1 when the outline is known
-uniform int u_mode; // 0 = normal, 1 = wireframe, 2 = stencil-mask, 3 = cast-shadow
+uniform int u_mode; // 0 = normal, 1 = wireframe, 2 = stencil-mask, 3 = cast-shadow, 4 = clip mask
+uniform sampler2D u_clipMask; // screen-sized coverage of the clipping part
+uniform int u_useClip;
 
 out vec4 outColor;
 
@@ -802,6 +804,13 @@ void main() {
   if (u_mode == 2) {
     if (c.a < u_alphaCutoff) discard;
     outColor = vec4(1.0);
+    return;
+  }
+  if (u_mode == 4) {
+    // Clip mask for the screen-sized clip texture: the same alpha threshold as the stencil
+    // mask, spread over one screen pixel so the clipped part ends on an anti-aliased edge.
+    float m = clamp((c.a - u_alphaCutoff) / max(fwidth(c.a), 1e-4) + 0.5, 0.0, 1.0);
+    outColor = vec4(m);
     return;
   }
 
@@ -883,23 +892,28 @@ void main() {
       q.x *= sign(yaw);
       vec2 B = vec2(-0.05*k, -0.16);
       vec2 C = vec2(-0.035*k, 0.062);
+      // Drawn like the painting around it: about one art pixel wide with a soft edge of its
+      // own (an art pixel is ~0.01 span), not a crisp one-screen-pixel vector line.
       float aa = max(fwidth(q.x), fwidth(q.y));
-      float w = max(0.0045, aa*0.6);
+      float soft = max(0.007, aa);
       float tU = clamp(dot(q,B)/dot(B,B), 0.0, 1.0);
       float tL = clamp(dot(q,C)/dot(C,C), 0.0, 1.0);
-      float lineU = (1.0-smoothstep(w*0.8, w*0.8+aa, length(q-B*tU))) * (1.0-tU) * 0.45;
-      float wL = w*(1.25-0.65*tL);
-      float lineL = (1.0-smoothstep(wL, wL+aa, length(q-C*tL))) * (1.0-0.45*tL);
+      float lineU = (1.0-smoothstep(0.002, 0.004+1.6*soft, length(q-B*tU)))
+        * (1.0-tU)*(1.0-tU) * 0.22;
+      float wL = 0.0045*(1.2-0.6*tL);
+      float lineL = (1.0-smoothstep(wL-0.002, wL+soft, length(q-C*tL))) * (1.0-0.5*tL);
       float line = max(lineU, lineL) * k;
       float edge = q.y < 0.0 ? B.x*(q.y/B.y) : C.x*(q.y/C.y);
       float behind = edge - q.x;
       float plane = smoothstep(0.0, 0.015, behind) * (1.0-smoothstep(0.02, 0.10, behind))
         * smoothstep(-0.18, -0.06, q.y) * (1.0-smoothstep(0.04, 0.09, q.y)) * k;
       c.rgb *= vec3(1.0) - vec3(0.30, 0.70, 0.62)*plane*0.14;
-      c.rgb = mix(c.rgb, c.rgb*vec3(0.66, 0.40, 0.40), line*0.8);
+      // The warm brown of the painted mouth line, not a saturated red.
+      c.rgb = mix(c.rgb, c.rgb*vec3(0.80, 0.62, 0.58), line*0.75);
     }
   }
   outColor = vec4(c.rgb * u_opacity, c.a * u_opacity);
+  if (u_useClip == 1) outColor *= texelFetch(u_clipMask, ivec2(gl_FragCoord.xy), 0).a;
 }
 `;
 
@@ -1507,6 +1521,13 @@ export class Live2DWebGLRenderer {
   private noseRest: { manifest: RigManifest; x: number; y: number } | null = null;
   private facePass = false;
   private uMode: WebGLUniformLocation | null = null;
+  private uClipMask: WebGLUniformLocation | null = null;
+  private uUseClip: WebGLUniformLocation | null = null;
+  // Screen-sized coverage of the part that clips the next draw (see drawClipMask).
+  private clipFbo: WebGLFramebuffer | null = null;
+  private clipTex: WebGLTexture | null = null;
+  private clipW = 0;
+  private clipH = 0;
 
   // WebGL2 state cache
   private cachedProgram: WebGLProgram | null = null;
@@ -1548,6 +1569,10 @@ export class Live2DWebGLRenderer {
     this.lashThroughParts = [];
     this.browParts = [];
     this.anchors = null;
+    this.clipFbo = null;
+    this.clipTex = null;
+    this.clipW = 0;
+    this.clipH = 0;
     this.resetGlStateCache();
   };
 
@@ -1605,6 +1630,8 @@ export class Live2DWebGLRenderer {
     this.uFaceRows = gl.getUniformLocation(this.program, 'u_faceRows');
     this.uFaceAxis = gl.getUniformLocation(this.program, 'u_faceAxis');
     this.uMode = gl.getUniformLocation(this.program, 'u_mode');
+    this.uClipMask = gl.getUniformLocation(this.program, 'u_clipMask');
+    this.uUseClip = gl.getUniformLocation(this.program, 'u_useClip');
   }
 
   private resetGlStateCache(): void {
@@ -3445,6 +3472,49 @@ export class Live2DWebGLRenderer {
     part.lastMetaOpacity = part.meta.opacity;
   }
 
+  /** Draws a clipping part's coverage into the clip texture and binds it for the next draw. */
+  private drawClipMask(maskPart: LoadedPart, w: number, h: number): void {
+    const gl = this.gl;
+    if (!this.clipFbo || !this.clipTex || this.clipW !== w || this.clipH !== h) {
+      if (!this.clipTex) this.clipTex = gl.createTexture();
+      if (!this.clipFbo) this.clipFbo = gl.createFramebuffer();
+      gl.activeTexture(gl.TEXTURE1);
+      this.cachedTexUnit = 1;
+      gl.bindTexture(gl.TEXTURE_2D, this.clipTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.clipFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.clipTex, 0);
+      this.clipW = w;
+      this.clipH = h;
+    } else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.clipFbo);
+    }
+    this.setStencilTest(false);
+    this.setColorMask(true);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    this.drawPartMesh(maskPart, 1, 0, 0, 0, 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.activeTexture(gl.TEXTURE1);
+    this.cachedTexUnit = 1;
+    gl.bindTexture(gl.TEXTURE_2D, this.clipTex);
+    gl.uniform1i(this.uUseClip, 1);
+  }
+
+  /** Unbinds the clip texture, so the next mask can be drawn into it. */
+  private endClip(): void {
+    const gl = this.gl;
+    gl.uniform1i(this.uUseClip, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    this.cachedTexUnit = 1;
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+
   private setStencilTest(enabled: boolean): void {
     if (this.cachedStencilTest !== enabled) {
       if (enabled) this.gl.enable(this.gl.STENCIL_TEST);
@@ -3479,7 +3549,7 @@ export class Live2DWebGLRenderer {
     ledGlow: number,
     cheekBlush: number,
     sparkleBoost: number,
-    mode: 0 | 1 | 2 | 3,
+    mode: 0 | 1 | 2 | 3 | 4,
     offsetX = 0,
     offsetY = 0
   ): void {
@@ -3602,6 +3672,8 @@ export class Live2DWebGLRenderer {
       gl.useProgram(this.program);
       this.cachedProgram = this.program;
       this.cachedTexUniformBound = false;
+      gl.uniform1i(this.uClipMask, 1);
+      gl.uniform1i(this.uUseClip, 0);
     }
 
     if (this.cachedCanvasW !== manifest.canvasWidth || this.cachedCanvasH !== manifest.canvasHeight) {
@@ -3662,16 +3734,10 @@ export class Live2DWebGLRenderer {
       if (part.meta.clipBy) {
         const maskPart = this.partMap.get(part.meta.clipBy);
         if (maskPart && maskPart.meta.visible && maskPart.liveOpacity > 0.01) {
-          this.setStencilTest(true);
-          gl.clear(gl.STENCIL_BUFFER_BIT);
-          this.setColorMask(false);
-          gl.stencilFunc(gl.ALWAYS, 1, 0xff);
-          gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
-          this.drawPartMesh(maskPart, 1, 0, 0, 0, 2);
-
-          this.setColorMask(true);
-          gl.stencilFunc(gl.EQUAL, 1, 0xff);
-          gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+          // The mask's coverage goes into a screen-sized texture and the clipped part is
+          // multiplied by it, so it ends exactly as softly as the mask does (an iris at
+          // the corner of the eye white has no stair steps along the cut).
+          this.drawClipMask(maskPart, displayW, displayH);
           this.drawPartMesh(
             part,
             part.liveOpacity,
@@ -3680,7 +3746,7 @@ export class Live2DWebGLRenderer {
             part.liveSparkleBoost,
             0
           );
-          this.setStencilTest(false);
+          this.endClip();
         }
       } else {
         this.drawPartMesh(
@@ -3849,7 +3915,11 @@ export class Live2DWebGLRenderer {
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
       gl.deleteProgram(this.program);
+      if (this.clipFbo) gl.deleteFramebuffer(this.clipFbo);
+      if (this.clipTex) gl.deleteTexture(this.clipTex);
     }
+    this.clipFbo = null;
+    this.clipTex = null;
     this.rigCache = [];
     this.parts = [];
     this.partMap.clear();
