@@ -166,6 +166,12 @@ const EYE_SWAY = [1.11, 1.02, 0.955, 0.79, 0.63] as const;
 const NOSE_SWAY = [1.13, 1.05, 0.99, 0.88, 0.79] as const;
 const MOUTH_SWAY = [1.08, 1.04, 0.99, 0.93, 0.875] as const;
 
+// Tilt of the eye line per unit turn and pitch when the head is turned and tipped at
+// once. A rigid ball would mirror it between up and down; the reference rig instead
+// lifts the far side in both, barely when looking up and steeply when looking down.
+const TILT_UP = 0.154;
+const TILT_DOWN = 0.906;
+
 // Width of a fully turned face relative to the front view. The turn foreshortens
 // linearly with the angle, the way a rig blends its front and side keyframes: half
 // way round the face is already half as narrowed, so even a small turn reads as one.
@@ -472,14 +478,15 @@ class SkullSurface {
     } else {
       du = u*(this.cosX-1)*flatten + dz*this.sinX + this.pivotU;
     }
-    let dv = h*(this.cosY-1)*0.65 - z*this.sinY
-      + this.sinY * this.sinX * u * 0.43;
+    // Lean of the face's horizontal lines; positive lowers the side toward +u.
+    const tilt = -this.sinX*(TILT_UP*Math.max(0, this.sinY) + TILT_DOWN*Math.max(0, -this.sinY));
+    let dv = h*(this.cosY-1)*0.65 - z*this.sinY + tilt*u*0.74;
     // Correct the silhouette separately from the rotation of the visible features.
     const up = Math.max(0, this.pitch), down = Math.max(0, -this.pitch);
     const depth = this.chin;
     const lower = this.smooth((v/depth-0.25)/0.73);
     const turn = this.yaw;
-    const cross = this.sinY*this.sinX*u*0.58;
+    const cross = tilt*u;
     // Looking up while turned, the jaw is seen from below as a shallow flat curve:
     // the chin lifts instead of sliding down toward the turn.
     const a = Math.min(1, Math.abs(turn));
@@ -513,7 +520,7 @@ class SkullSurface {
       // Looking up, the chin stays nearly put while the features rise, so the
       // mouth-to-chin span opens; the lower jaw widens slightly instead of the cheeks.
       const jawY = depth*(down*(0.17-0.115*lower) - up*(0.20-0.235*lower))
-                    * (1-0.8*rim) + (this.sinY > 0 ? cross*(1-lower) : cross) - 0.09*chinLift;
+                    * (1-0.8*rim) + (this.sinY > 0 ? cross*(1-lower) : cross*(1-0.6*lower)) - 0.09*chinLift;
       dv += faceWeight*(jawY-dv);
       // Looking up shows the underside of the jaw: the lower face widens and shortens.
       const eyeBand = this.smooth((v/depth+0.45)/0.45)*(1-this.smooth((v/depth-0.3)/0.4));
