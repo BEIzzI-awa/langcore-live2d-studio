@@ -1570,22 +1570,28 @@ export function App() {
     rendererRef.current?.updatePartState(partStates);
   }, [partStates]);
 
+  // Look-at target for a pointer: measured from the character's eyes, so a pointer level
+  // with the face turns the head without also tipping it up or down.
+  const lookTargetAt = useCallback((clientX: number, clientY: number) => {
+    const face = rendererRef.current?.faceClientPoint();
+    const cx = face ? face.x : window.innerWidth / 2;
+    const cy = face ? face.y : window.innerHeight / 2;
+    const nx = ((clientX - cx) / window.innerWidth) * 2;
+    const ny = -((clientY - cy) / window.innerHeight) * 2;
+    return { x: Math.max(-1, Math.min(1, nx)), y: Math.max(-1, Math.min(1, ny)) };
+  }, []);
+
   // Mouse pointer look-at on desktop (touch devices drive cursorTarget directly from canvas touch handlers)
   useEffect(() => {
     const onPointerMove = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return;
       // While a feedback box is being drawn the model must hold still under it.
       if (regionFeedbackOpenRef.current) return;
-      const nx = (e.clientX / window.innerWidth) * 2 - 1;
-      const ny = -((e.clientY / window.innerHeight) * 2 - 1);
-      cursorTargetRef.current = {
-        x: Math.max(-1, Math.min(1, nx)),
-        y: Math.max(-1, Math.min(1, ny)),
-      };
+      cursorTargetRef.current = lookTargetAt(e.clientX, e.clientY);
     };
     window.addEventListener('pointermove', onPointerMove);
     return () => window.removeEventListener('pointermove', onPointerMove);
-  }, []);
+  }, [lookTargetAt]);
 
   // Optional showcase demo bridge (inert unless explicitly invoked)
   useEffect(() => {
@@ -3987,12 +3993,7 @@ export function App() {
       g.startPanY = renderOptionsRef.current.panY;
 
       if (trackingModeRef.current === 'cursor') {
-        const nx = (touch.clientX / window.innerWidth) * 2 - 1;
-        const ny = -((touch.clientY / window.innerHeight) * 2 - 1);
-        cursorTargetRef.current = {
-          x: Math.max(-1, Math.min(1, nx)),
-          y: Math.max(-1, Math.min(1, ny)),
-        };
+        cursorTargetRef.current = lookTargetAt(touch.clientX, touch.clientY);
       }
     } else if (e.touches.length === 2) {
       const [t0, t1] = [e.touches[0], e.touches[1]];
@@ -4012,12 +4013,7 @@ export function App() {
     if (g.mode === 'single' && e.touches.length === 1) {
       const touch = e.touches[0];
       if (trackingModeRef.current === 'cursor') {
-        const nx = (touch.clientX / window.innerWidth) * 2 - 1;
-        const ny = -((touch.clientY / window.innerHeight) * 2 - 1);
-        cursorTargetRef.current = {
-          x: Math.max(-1, Math.min(1, nx)),
-          y: Math.max(-1, Math.min(1, ny)),
-        };
+        cursorTargetRef.current = lookTargetAt(touch.clientX, touch.clientY);
       } else {
         const dx = ((touch.clientX - g.startX) / window.innerWidth) * 2;
         const dy = -((touch.clientY - g.startY) / window.innerHeight) * 2;

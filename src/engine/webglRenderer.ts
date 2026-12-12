@@ -166,6 +166,20 @@ const EYE_SWAY = [1.11, 1.02, 0.955, 0.79, 0.63] as const;
 const NOSE_SWAY = [1.13, 1.05, 0.99, 0.88, 0.79] as const;
 const MOUTH_SWAY = [1.08, 1.04, 0.99, 0.93, 0.875] as const;
 
+// Width of a fully turned face relative to the front view. The turn foreshortens
+// linearly with the angle, the way a rig blends its front and side keyframes: half
+// way round the face is already half as narrowed, so even a small turn reads as one.
+const TURN_SQUEEZE = 0.717;
+// Half-width of the head's hair shell in span units, where it is level with the turn axis.
+const SHELL_HALF_WIDTH = 1.8;
+
+/** Hair and headwear: the volume of the head around the face. */
+function isHeadVolume(role: PartRole): boolean {
+  return role === PartRole.HAIR_BANGS || role === PartRole.AHOGE || role === PartRole.CAT_EAR ||
+    role === PartRole.HEAD_FIN || role === PartRole.MAID_HEADDRESS || role === PartRole.PROP_HEAD ||
+    role === PartRole.BACK_HAIR_WARP || role === PartRole.HAIR_BACK_STRAND;
+}
+
 interface AlphaMap { w: number; h: number; data: Uint8Array }
 
 /** Front-view face outline in the eye-line frame (interocular span units). */
@@ -177,6 +191,9 @@ interface FaceProfile {
   top: number;
   bot: number;
   width: number;
+  /** Outermost left and right edges over all rows. */
+  left: number;
+  right: number;
 }
 
 function readAlpha(img: HTMLImageElement): AlphaMap | null {
@@ -225,8 +242,10 @@ class SkullSurface {
   private du = 0;
   private dv = 0;
   profile: FaceProfile | null = null;
-  /** Sideways head-pivot shift caused by the turn, in span units. */
+  /** Sideways shift of the face toward the turn, in span units. */
   pivotU = 0;
+  /** Sideways shift the neck gives the whole head, in span units. */
+  neckU = 0;
 
   /** Traces the front-view face outline row by row in the eye-line frame. */
   buildProfile(a: AlphaMap, b: { x: number; y: number; w: number; h: number }): FaceProfile | null {
@@ -258,15 +277,17 @@ class SkullSurface {
     if (first < 0 || last - first < 10) return null;
     const m = last - first + 1;
     const pl = new Float32Array(m), pr = new Float32Array(m);
-    let width = 0;
+    let width = 0, left = Infinity, right = -Infinity;
     for (let i = 0; i < m; i++) {
       const k = first + i;
       pl[i] = Number.isNaN(L[k]) ? pl[i - 1] : L[k];
       pr[i] = Number.isNaN(R[k]) ? pr[i - 1] : R[k];
       width = Math.max(width, pr[i] - pl[i]);
+      left = Math.min(left, pl[i]);
+      right = Math.max(right, pr[i]);
     }
     const v0 = vMin + first * step;
-    return { v0, step, L: pl, R: pr, top: v0, bot: v0 + (m - 1) * step, width };
+    return { v0, step, L: pl, R: pr, top: v0, bot: v0 + (m - 1) * step, width, left, right };
   }
 
   /** Front-view outline edges at height v. */
@@ -293,9 +314,10 @@ class SkullSurface {
     this.eyeAngle = angle;
     this.yaw = yaw;
     this.pitch = pitch;
-    const turn = yaw * TURN_RAD, lift = pitch * 0.295;
-    this.sinX = Math.sin(turn);
-    this.cosX = Math.cos(turn);
+    const lift = pitch * 0.295;
+    const turn = Math.min(1, Math.abs(yaw));
+    this.sinX = Math.sin(TURN_RAD) * Math.sign(yaw) * turn;
+    this.cosX = 1 - (1 - TURN_SQUEEZE) * turn;
     this.sinY = Math.sin(lift);
     this.cosY = Math.cos(lift);
   }
@@ -360,6 +382,15 @@ class SkullSurface {
         corr *= (1 - this.smooth(outside / 0.6)) * (1 - this.smooth((v - p.bot) / 0.5));
       }
       du += corr;
+      if (role === PartRole.HAIR_SIDE) {
+        // Side locks reaching past the face belong to the head: past the far cheek they
+        // turn away with it, past the near cheek they stay where the head's outline is.
+        // Measured from the widest face edges, so the shift varies only across the lock.
+        const sg = Math.sign(yaw), a = Math.min(1, Math.abs(yaw));
+        const away = Math.max(0, sg > 0 ? u - p.right : p.left - u);
+        const toward = Math.max(0, sg > 0 ? p.left - u : u - p.right);
+        du -= sg * a * (0.4 * this.smooth(away / 1.0) + 0.25 * this.smooth(toward / 0.9));
+      }
     }
     this.x = x + (du*this.c-dv*this.s)*this.size;
     this.y = y + (du*this.s+dv*this.c)*this.size;
@@ -389,7 +420,7 @@ class SkullSurface {
     let curvature = 0;
     if (feature || role === PartRole.BLUSH) {
       const lipsZ = role >= PartRole.MOUTH_CLOSED && role <= PartRole.MOUTH_GENERIC;
-      z = 0.83 - 0.37*side*side - 0.12*jaw
+      z = 0.83 - 0.42*side*side - 0.12*jaw
         + (role === PartRole.NOSE ? 0.12 : lipsZ ? 0.07 : 0);
       curvature = 1;
     } else if (role === PartRole.FACE_BASE || role === PartRole.FACE_EXTRA) {
@@ -409,14 +440,38 @@ class SkullSurface {
     } else {
       z = 0.39;
     }
+    // The turn swings the head about its vertical axis, so hair and headwear take their
+    // depth for it from a round shell (zYaw): the fringe in front of the forehead travels
+    // with the face, the crown and the rim stay put. Pitch keeps z and its cap, where the
+    // skull bends back over the eyes.
+    const volume = isHeadVolume(role);
+    let zYaw = z;
+    if (volume && role !== PartRole.BACK_HAIR_WARP && role !== PartRole.HAIR_BACK_STRAND) {
+      // Hair lies on a round shell: deepest in front of the forehead and level with
+      // the turn axis at the rim and on the crown, so the outline of the head holds.
+      const capYaw = 1-this.smooth((v+2.0)/1.0);
+      const front = role === PartRole.HAIR_BANGS ? 0.79 : 0.12;
+      // Eased to the rim: a hard spherical falloff shears the strands into creases.
+      const ring = 1-this.smooth(Math.abs(u)/SHELL_HALF_WIDTH);
+      zYaw = (front + (0.12-front)*capYaw)*ring;
+    }
     z += (shell-z)*cap;
     // Rotate around the skull, retaining volume at the silhouette.
     const h = v+0.34;
-    const dz = z*this.cosY + h*this.sinY*0.24;
+    const dz = zYaw*this.cosY + h*this.sinY*0.24;
     // Painted features foreshorten as a whole; only the face silhouette keeps its rim.
     const flatten = feature || role === PartRole.BLUSH ? 1
       : 0.42+0.58*curvature*(1-rim)*(1-cap);
-    let du = u*(this.cosX-1)*flatten + dz*this.sinX;
+    let du: number;
+    if (volume) {
+      // The near side of the head turns into view and keeps its outline; only the far
+      // side, turning away, narrows. The face slides across the head, not the head
+      // across the shoulders.
+      const away = this.smooth((u*Math.sign(this.yaw)+0.6)/1.2);
+      du = u*(this.cosX-1)*away*0.65 + dz*this.sinX - this.neckU;
+    } else {
+      du = u*(this.cosX-1)*flatten + dz*this.sinX + this.pivotU;
+    }
     let dv = h*(this.cosY-1)*0.65 - z*this.sinY
       + this.sinY * this.sinX * u * 0.43;
     // Correct the silhouette separately from the rotation of the visible features.
@@ -447,7 +502,7 @@ class SkullSurface {
       if (role >= PartRole.EYE_IRIS && role <= PartRole.EYE_STARRY) {
         dv += depth*(0.022*down - 0.012*up);
       }
-      du += turn*(nose ? 0.058 : lips ? 0.025 : 0.004);
+      du += turn*(nose ? 0.058 : lips ? 0.04 : 0.01);
       du -= u*(0.035*up*up + 0.018*down*down);
     } else if (role === PartRole.FACE_BASE || role === PartRole.FACE_EXTRA ||
                role === PartRole.EAR || role === PartRole.HAIR_SIDE) {
@@ -1320,7 +1375,6 @@ export class Live2DWebGLRenderer {
   private poseSpan = 0;
   private shoulderLift = 0;
   private shoulderSlope = 0;
-  private shoulderTurn = 0;
   private fAx = 0;
   private fAy = 0;
   private fAzRad = 0;
@@ -2017,7 +2071,13 @@ export class Live2DWebGLRenderer {
   ): void {
     const uwRaw = (this.fBodyPivotY - yIn) / this.fUpperSpan;
     const uw = uwRaw < 0 ? 0 : uwRaw > 1.05 ? 1.05 : uwRaw;
-    let nx = xIn + this.fBx * 16 * uw * depthParallax;
+    let chest = 0;
+    if (this.poseSpan) {
+      const t = Math.min(1, Math.max(0, 1 - (yIn - this.fNeckBase0Y) / (4.6 * this.poseSpan)));
+      chest = t * t * (3 - 2 * t);
+    }
+    // A body turn swings the torso under the neck; it does not carry the head sideways.
+    let nx = xIn + this.fBx * 16 * uw * depthParallax * (1 - chest);
     let ny =
       yIn -
       this.fBy * 8.5 * uw * depthParallax -
@@ -2025,10 +2085,8 @@ export class Live2DWebGLRenderer {
     nx = this.fBodyPivotX + (nx - this.fBodyPivotX) * (1 - Math.abs(this.fBx) * 0.05 * uw);
     if (this.poseSpan) {
       // Shared coordinates keep the collar, shoulder seams and arm roots together.
-      const t = Math.min(1, Math.max(0, 1 - (yIn - this.fNeckBase0Y) / (4.6 * this.poseSpan)));
-      const chest = t * t * (3 - 2 * t);
       const lateral = xIn - this.fNeckBase0X;
-      nx += chest * (this.shoulderTurn + lateral * this.shoulderLift * 0.14 / this.poseSpan);
+      nx += chest * lateral * this.shoulderLift * 0.14 / this.poseSpan;
       ny += chest * (this.shoulderSlope * lateral - this.shoulderLift);
     }
     const uwRoll = 0.32 + 0.68 * uw;
@@ -2188,8 +2246,8 @@ export class Live2DWebGLRenderer {
     this.skull.prepare(manifest, this.poseSpan, this.fAx, this.fAy);
     this.skull.profile = this.faceProfileFor(manifest);
     this.shoulderLift = this.poseSpan * 0.06 * this.fAy * (1 - 0.65 * Math.min(1, Math.abs(this.fBy)));
-    this.shoulderTurn = this.poseSpan * 0.075 * this.fAx * (1 - Math.min(1, Math.abs(this.fBx)));
-    this.skull.pivotU = this.poseSpan ? this.shoulderTurn / this.poseSpan : 0;
+    // The face slides toward the turn on its own; the shoulders stay where they are.
+    this.skull.pivotU = this.poseSpan ? 0.075 * this.fAx : 0;
     this.shoulderSlope = this.fAzRad * 0.135 * (1 - Math.min(1, Math.abs(this.fBzRad) * 4));
 
     // 1. Live Neck Base & Body Roll
@@ -2204,6 +2262,7 @@ export class Live2DWebGLRenderer {
     // 2. Live Head Joint at top of neck (0.00px disconnect!)
     this.fNeckRoll = this.fAzRad * 0.32;
     this.fNeckFollowX = this.fAx * (this.skull.active ? this.poseSpan * 0.035 : 6.5);
+    this.skull.neckU = this.poseSpan ? this.fNeckFollowX / this.poseSpan : 0;
     const neckLenScale = 1 + this.fAy * (this.skull.active ? 0.08 : 0.14);
     const neckVecX = this.fHeadBase0X - this.fNeckBase0X + this.fNeckFollowX;
     const neckVecY = (this.fHeadBase0Y - this.fNeckBase0Y) * neckLenScale;
@@ -3679,6 +3738,27 @@ export class Live2DWebGLRenderer {
       this.hitPixel
     );
     return this.hitPixel[3] >= alphaThreshold;
+  }
+
+  /** Midpoint of the eyes at rest, in client pixels, in the view last drawn. */
+  public faceClientPoint(): { x: number; y: number } | null {
+    const m = this.manifest;
+    if (!m || this.disposed) return null;
+    const r = this.canvas.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    // Same fit, zoom and pan as the vertex shader.
+    const modelAspect = m.canvasWidth / m.canvasHeight;
+    const viewAspect = r.width / r.height;
+    const sx = viewAspect > modelAspect ? modelAspect / viewAspect : 1;
+    const sy = viewAspect > modelAspect ? 1 : viewAspect / modelAspect;
+    const zoom = Number.isFinite(this.cachedZoom) ? this.cachedZoom : 1;
+    const panX = Number.isFinite(this.cachedPanX) ? this.cachedPanX : 0;
+    const panY = Number.isFinite(this.cachedPanY) ? this.cachedPanY : 0;
+    const ex = (m.eyeLCenter[0] + m.eyeRCenter[0]) / 2;
+    const ey = (m.eyeLCenter[1] + m.eyeRCenter[1]) / 2;
+    const clipX = ((ex / m.canvasWidth) * 2 - 1) * sx * zoom + panX;
+    const clipY = -((ey / m.canvasHeight) * 2 - 1) * sy * zoom + panY;
+    return { x: r.left + ((clipX + 1) / 2) * r.width, y: r.top + ((1 - clipY) / 2) * r.height };
   }
 
   public captureSnapshot(): string {
