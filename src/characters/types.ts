@@ -47,6 +47,12 @@ export interface CharacterRenderConfig {
    * the white's bottom edge the same way, so none of the face shows under a narrowed eye.
    */
   lashBend?: boolean;
+  /**
+   * Mouth outlines keep their drawn width as the mouth stretches: the open mouth's layers and
+   * the rounded mouth get a vertex every pixel, and those near the outline keep their rest
+   * distance to it, so A, I, E, O and U all show the same line.
+   */
+  mouthLine?: boolean;
 }
 
 export interface CharacterAvatarConfig {

@@ -254,6 +254,72 @@ function readAlpha(img: HTMLImageElement): AlphaMap | null {
   }
 }
 
+/**
+ * For every vertex, the signed distance (canvas px, + inside) to an alpha map's half-alpha
+ * contour and the contour's inward normal at the nearest point, as [d, nx, ny] triples.
+ */
+function outlineDistances(alpha: AlphaMap, bounds: PartRect, verts: Float32Array): Float32Array {
+  const { w, h, data } = alpha;
+  const sx = bounds.w / w, sy = bounds.h / h;
+  const at = (i: number, j: number) =>
+    data[Math.max(0, Math.min(h - 1, j)) * w + Math.max(0, Math.min(w - 1, i))];
+  const pts: number[] = [];
+  const push = (fi: number, fj: number, i: number, j: number) => {
+    // Inward normal: up the alpha gradient, in canvas units.
+    let gx = (at(i + 1, j) - at(i - 1, j)) / sx;
+    let gy = (at(i, j + 1) - at(i, j - 1)) / sy;
+    const g = Math.hypot(gx, gy);
+    if (g < 1e-6) return;
+    gx /= g;
+    gy /= g;
+    pts.push(bounds.x + (fi + 0.5) * sx, bounds.y + (fj + 0.5) * sy, gx, gy);
+  };
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      const a = data[j * w + i] - 127.5;
+      if (i + 1 < w) {
+        const b = data[j * w + i + 1] - 127.5;
+        if ((a < 0) !== (b < 0)) push(i + a / (a - b), j, a > b ? i : i + 1, j);
+      }
+      if (j + 1 < h) {
+        const b = data[(j + 1) * w + i] - 127.5;
+        if ((a < 0) !== (b < 0)) push(i, j + a / (a - b), i, a > b ? j : j + 1);
+      }
+    }
+  }
+  const out = new Float32Array((verts.length / 2) * 3);
+  for (let v = 0, o = 0; v < verts.length; v += 2, o += 3) {
+    const x = verts[v], y = verts[v + 1];
+    let best = Infinity, k = -1;
+    for (let q = 0; q < pts.length; q += 4) {
+      const dd = (x - pts[q]) ** 2 + (y - pts[q + 1]) ** 2;
+      if (dd < best) {
+        best = dd;
+        k = q;
+      }
+    }
+    if (k < 0) {
+      out[o] = 1e9;
+      continue;
+    }
+    out[o] = (x - pts[k]) * pts[k + 2] + (y - pts[k + 1]) * pts[k + 3];
+    out[o + 1] = pts[k + 2];
+    out[o + 2] = pts[k + 3];
+  }
+  return out;
+}
+
+/** Fills lineDist for the mouth layers whose outline keeps its width (render.mouthLine). */
+function measureMouthLines(parts: readonly LoadedPart[], partMap: ReadonlyMap<string, LoadedPart>): void {
+  // The open mouth's layers share the cavity's outline; the rounded mouth has its own.
+  const cavity = partMap.get('mouth_cavity');
+  for (const part of parts) {
+    const ref = part.role === PartRole.MOUTH_POUT ? part
+      : part.role === PartRole.MOUTH_CAVITY ? cavity : undefined;
+    part.lineDist = ref?.alpha ? outlineDistances(ref.alpha, ref.meta.bounds, part.basePositions) : null;
+  }
+}
+
 function sampleTable(t: readonly number[], f: number): number {
   const x = Math.max(0, Math.min(1, f)) * (t.length - 1);
   const i = Math.min(t.length - 2, Math.floor(x));
@@ -700,6 +766,11 @@ interface LoadedPart {
   grid: GripGridMesh;
   /** Alpha of the face base, used to trace its outline for head turns. */
   alpha: AlphaMap | null;
+  /**
+   * Per vertex: rest distance to the mouth outline (canvas px, + inside) and the outline's
+   * inward normal there, [d, nx, ny]; set when render.mouthLine keeps the line's width.
+   */
+  lineDist: Float32Array | null;
   // Live per-frame shader outputs stored in-place (zero object/Map allocation)
   liveOpacity: number;
   liveLedGlow: number;
@@ -1504,6 +1575,7 @@ export class Live2DWebGLRenderer {
   private fSmileClosedL = 0;
   private fSmileClosedR = 0;
   private fLashBend = false;
+  private fMouthLine = false;
   private fPoutBlend = 0;
   private fOpenAlpha = 0;
   private fClosedMouthAlpha = 1;
@@ -1784,8 +1856,11 @@ export class Live2DWebGLRenderer {
         const classified = classifyPartRole(meta);
         // The turned face outline is reshaped per row; give the face enough rows for the jaw.
         const faceMesh = classified.role === PartRole.FACE_BASE && SHOULDER_RIGS.has(manifest.packId) ? 28 : 0;
-        const baseCols = Math.max(2, meta.meshCols, faceMesh);
-        const baseRows = Math.max(2, meta.meshRows, faceMesh);
+        // A mouth outline that keeps its width needs a vertex every pixel across the line.
+        const lineMesh = renderConfig.mouthLine === true &&
+          (classified.role === PartRole.MOUTH_CAVITY || classified.role === PartRole.MOUTH_POUT);
+        const baseCols = Math.max(2, meta.meshCols, faceMesh, lineMesh ? Math.round(meta.bounds.w) : 0);
+        const baseRows = Math.max(2, meta.meshRows, faceMesh, lineMesh ? Math.round(meta.bounds.h) : 0);
         if ((baseCols + 1) * (baseRows + 1) > 65535) {
           throw new Error(`Mesh exceeds the WebGL index limit for "${meta.id}"`);
         }
@@ -1976,9 +2051,11 @@ export class Live2DWebGLRenderer {
           uvs,
           grid: { positions: deformedPositions, cols, rows, uBreaks, vBreaks, ...meta.bounds },
           alpha:
-            faceMesh || (renderConfig.lashBend === true && classified.role === PartRole.EYE_SCLERA)
+            faceMesh || (renderConfig.lashBend === true && classified.role === PartRole.EYE_SCLERA) ||
+            (lineMesh && (meta.id === 'mouth_cavity' || classified.role === PartRole.MOUTH_POUT))
               ? readAlpha(img)
               : null,
+          lineDist: null,
           liveOpacity: meta.opacity,
           liveLedGlow: 0,
           liveCheekBlush: 0,
@@ -1999,6 +2076,8 @@ export class Live2DWebGLRenderer {
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+
+    if (renderConfig.mouthLine === true) measureMouthLines(newParts, newPartMap);
 
     // Track all bangs layers in z-order (plus exact `hair_bangs` when present) so Pass 1 avoids
     // shadow alpha stacking while Pass 2 dynamically triggers after the last visible bangs layer.
@@ -2073,6 +2152,10 @@ export class Live2DWebGLRenderer {
     part.bustMode = bustMode === BustMode.SOFT ? BustMode.RIGID : bustMode;
     part.needsDeform = true;
     part.bufferDirty = true;
+    if (this.fMouthLine && (part.role === PartRole.MOUTH_CAVITY || part.role === PartRole.MOUTH_POUT)) {
+      measureMouthLines(this.parts, this.partMap);
+      for (const p of this.parts) if (p.lineDist) p.needsDeform = true;
+    }
     this.lastParamsValid = false;
     return true;
   }
@@ -2295,6 +2378,60 @@ export class Live2DWebGLRenderer {
   }[] = [];
 
   /**
+   * The open (MOUTH_CAVITY) or rounded (MOUTH_POUT) mouth's own shape change for a rest point,
+   * before the head transform, into tmpX/tmpY. u and v default to the point's place in b.
+   */
+  private mouthShapeInPlace(role: PartRole, b: PartRect, px: number, py: number,
+    u = (px - b.x) / b.w, v = (py - b.y) / b.h): void {
+    const cx = b.x + b.w * 0.5;
+    if (role === PartRole.MOUTH_POUT) {
+      const sx = 0.72 + this.fMouthFunnel * 0.40 - this.fMouthPucker * 0.20;
+      const sy = 0.52 + this.fMouthOpen * 0.68 + this.fMouthFunnel * 0.16 - this.fMouthPucker * 0.14;
+      const cy = b.y + b.h * 0.5;
+      this.tmpX = cx + (px - cx) * sx + this.fMouthShiftX * 0.85;
+      this.tmpY = cy + (py - cy) * sy;
+      return;
+    }
+    const topY = b.y + b.h * 0.24;
+    const cornerLift = evalBezierPath1D(u, 1.0, 0.0, 0.0, 1.0) * (1 - v * 0.65);
+    this.tmpX = cx + (px - cx) * Math.max(0.42, this.fMouthScaleX) + this.fMouthShiftX;
+    this.tmpY = topY + (py - topY) * this.fMouthScaleY - this.fMouthForm * 4.2 * cornerLift -
+      this.fMouthX * (u - 0.5) * 4.8;
+  }
+
+  /**
+   * Moves a mouth vertex near the outline so it keeps its rest distance to the outline after
+   * mouthShapeInPlace stretches the mouth: the outline itself moves and bends as before, but
+   * a line drawn along it keeps its width however wide or flat the mouth gets. Reads and
+   * writes tmpX/tmpY (the vertex's plain shape change).
+   */
+  private keepMouthLineInPlace(part: LoadedPart, i: number, role: PartRole, b: PartRect,
+    px: number, py: number): void {
+    const ld = part.lineDist!;
+    const k = (i >> 1) * 3;
+    const d = ld[k], nx = ld[k + 1], ny = ld[k + 2];
+    const ad = Math.abs(d);
+    const w = ad < 1.5 ? 1 : Math.max(0, (3 - ad) / 1.5);
+    if (w <= 0) return;
+    const mx = this.tmpX, my = this.tmpY;
+    // The nearest outline point, where it goes, and how the shape change stretches there.
+    const qx = px - d * nx, qy = py - d * ny, e = 0.5;
+    this.mouthShapeInPlace(role, b, qx, qy);
+    const ox = this.tmpX, oy = this.tmpY;
+    this.mouthShapeInPlace(role, b, qx + e, qy);
+    const a = (this.tmpX - ox) / e, c = (this.tmpY - oy) / e;
+    this.mouthShapeInPlace(role, b, qx, qy + e);
+    const bb = (this.tmpX - ox) / e, dd = (this.tmpY - oy) / e;
+    // Normals go by the inverse transpose.
+    let tx = dd * nx - c * ny, ty = -bb * nx + a * ny;
+    const tl = Math.hypot(tx, ty) || 1;
+    tx /= tl;
+    ty /= tl;
+    this.tmpX = mx + w * (ox + d * tx - mx);
+    this.tmpY = my + w * (oy + d * ty - my);
+  }
+
+  /**
    * Canvas y of an eye white's top (or bottom) edge at canvas x (rest pose), smoothed over a
    * few pixels and held at its end values past the white's sides; NaN without the white's
    * alpha.
@@ -2504,6 +2641,7 @@ export class Live2DWebGLRenderer {
     const collarTop = this.renderConfig.collarTop;
     this.fCollarPinned = collarTop !== undefined;
     this.fLashBend = this.renderConfig.lashBend === true;
+    this.fMouthLine = this.renderConfig.mouthLine === true;
     this.fChestTopY = anchors.neckBase0Y + 8;
     this.fNeckCollarY = collarTop !== undefined ? collarTop * H : this.fChestTopY;
     this.fHeadBase0X = anchors.headBase0X;
@@ -3549,21 +3687,20 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.MOUTH_POUT: {
-          const poutScaleX = 0.72 + mouthFunnel * 0.40 - mouthPucker * 0.20;
-          const poutScaleY = 0.52 + mouthOpen * 0.68 + mouthFunnel * 0.16 - mouthPucker * 0.14;
-          x = boxCx + (x - boxCx) * poutScaleX + this.fMouthShiftX * 0.85;
-          y = boxCy + (y - boxCy) * poutScaleY;
+          this.mouthShapeInPlace(role, b, x, y);
+          if (part.lineDist && this.fMouthLine) this.keepMouthLineInPlace(part, i, role, b, x, y);
+          x = this.tmpX;
+          y = this.tmpY;
           this.applyHeadTransformInPlace(x, y, 0.77, 0.71, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
           break;
         }
         case PartRole.MOUTH_CAVITY: {
-          const topY = b.y + b.h * 0.24;
-          const cornerLift = evalBezierPath1D(u, 1.0, 0.0, 0.0, 1.0) * (1 - v * 0.65);
-          x = boxCx + (x - boxCx) * Math.max(0.42, this.fMouthScaleX) + this.fMouthShiftX;
-          y = topY + (y - topY) * this.fMouthScaleY - mouthForm * 4.2 * cornerLift;
-          y -= mouthX * (u - 0.5) * 4.8;
+          this.mouthShapeInPlace(role, b, x, y, u, v);
+          if (part.lineDist && this.fMouthLine) this.keepMouthLineInPlace(part, i, role, b, x, y);
+          x = this.tmpX;
+          y = this.tmpY;
           this.applyHeadTransformInPlace(x, y, 0.76, 0.70, 0.05, true);
           x = this.tmpX;
           y = this.tmpY;
