@@ -104,14 +104,67 @@ const CHIN_HEIGHT: Readonly<Record<string, number>> = {
 // Head yaw at ParamAngleX = 30. The far eye of reference rigs keeps about half its width.
 const TURN_RAD = 0.66;
 
-// Outline of a face turned to ParamAngleX = 30, measured on a hand-rigged reference
-// model: how far each edge moves, per 5% of face height (forehead -> chin tip), in
-// units of the front face width. The near side flattens into the side of the head,
-// the jaw becomes one diagonal and the chin tip swings toward the turn.
-const TURN_NEAR = [0.106,0.192,0.228,0.25,0.26,0.262,0.262,0.26,0.25,0.236,0.214,
-  0.188,0.161,0.139,0.127,0.132,0.142,0.159,0.178,0.212,0.281];
-const TURN_FAR = [0.084,0.048,0.034,0.029,0.029,0.031,0.031,0.036,0.036,0.041,0.048,
-  0.05,0.053,0.06,0.079,0.111,0.127,0.13,0.137,0.185,0.272];
+// Outline of a turned face, measured on a hand-rigged reference model: how far
+// each edge moves when the head turns, relative to the same pitch without the
+// turn, at the heights in TURN_ROWS (forehead -> chin tip), in units of the front
+// face width. Rows: AngleY -30, -15, 0, 15, 30, each at AngleX 15 then 30. Level,
+// the near side flattens into the side of the head and the jaw becomes one
+// diagonal; looking up the turn barely reshapes the face, looking down it does so
+// more. The chin tip swings about 27% of the face width at every pitch, but over
+// the last few percent of the height only, so the rows thicken toward the chin:
+// spread over a coarser step the swing shears the jaw into a jutting wedge.
+const TURN_ROWS = [0,0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.85,0.9,0.94,0.97,0.99,1] as const;
+const TURN_NEAR: readonly (readonly number[])[] = [
+  [0.172,0.173,0.176,0.166,0.134,0.109,0.101,0.097,0.094,0.092,0.088,0.097,0.111,0.128,0.133], // AngleX 15, AngleY -30
+  [0.268,0.33,0.34,0.331,0.286,0.228,0.205,0.198,0.189,0.188,0.179,0.199,0.232,0.257,0.275], // AngleX 30, AngleY -30
+  [0.117,0.143,0.151,0.149,0.13,0.108,0.09,0.081,0.083,0.087,0.09,0.105,0.113,0.13,0.136], // AngleX 15, AngleY -15
+  [0.182,0.276,0.298,0.294,0.268,0.219,0.181,0.163,0.169,0.177,0.181,0.206,0.23,0.263,0.282], // AngleX 30, AngleY -15
+  [0.055,0.114,0.13,0.131,0.124,0.107,0.082,0.063,0.072,0.08,0.092,0.104,0.119,0.131,0.145], // AngleX 15, AngleY 0
+  [0.111,0.228,0.26,0.262,0.251,0.214,0.163,0.127,0.143,0.158,0.179,0.205,0.231,0.265,0.282], // AngleX 30, AngleY 0
+  [0.013,0.065,0.082,0.087,0.087,0.073,0.058,0.046,0.053,0.06,0.069,0.078,0.099,0.126,0.139], // AngleX 15, AngleY 15
+  [0.009,0.124,0.163,0.175,0.175,0.153,0.121,0.095,0.099,0.109,0.119,0.133,0.175,0.233,0.273], // AngleX 30, AngleY 15
+  [-0.056,0.016,0.038,0.048,0.049,0.042,0.034,0.034,0.038,0.043,0.046,0.048,0.081,0.125,0.14], // AngleX 15, AngleY 30
+  [-0.108,0.03,0.07,0.096,0.102,0.096,0.076,0.068,0.064,0.067,0.07,0.057,0.073,0.163,0.226], // AngleX 30, AngleY 30
+];
+const TURN_FAR: readonly (readonly number[])[] = [
+  [0.13,0.056,0.025,0.012,0.007,0.012,0.017,0.041,0.062,0.072,0.081,0.091,0.108,0.121,0.127], // AngleX 15, AngleY -30
+  [0.216,0.115,0.08,0.065,0.062,0.067,0.071,0.114,0.148,0.159,0.177,0.196,0.225,0.249,0.264], // AngleX 30, AngleY -30
+  [0.054,0.034,0.011,0.002,0.002,0.005,0.01,0.033,0.056,0.063,0.072,0.084,0.107,0.121,0.13], // AngleX 15, AngleY -15
+  [0.126,0.08,0.056,0.049,0.05,0.057,0.06,0.097,0.136,0.143,0.163,0.185,0.22,0.248,0.266], // AngleX 30, AngleY -15
+  [0.037,0.006,-0.005,-0.006,-0.004,0.002,0.007,0.023,0.05,0.056,0.061,0.081,0.104,0.121,0.129], // AngleX 15, AngleY 0
+  [0.081,0.033,0.028,0.032,0.037,0.048,0.051,0.08,0.125,0.131,0.139,0.173,0.213,0.251,0.266], // AngleX 30, AngleY 0
+  [-0.022,-0.042,-0.048,-0.048,-0.039,-0.034,-0.021,0.004,0.034,0.039,0.041,0.063,0.096,0.117,0.129], // AngleX 15, AngleY 15
+  [-0.029,-0.061,-0.059,-0.049,-0.032,-0.022,-0.005,0.049,0.093,0.097,0.11,0.15,0.208,0.249,0.267], // AngleX 30, AngleY 15
+  [-0.038,-0.079,-0.086,-0.083,-0.067,-0.063,-0.046,-0.017,0.015,0.024,0.03,0.048,0.078,0.113,0.132], // AngleX 15, AngleY 30
+  [-0.088,-0.141,-0.133,-0.116,-0.09,-0.077,-0.046,0.02,0.06,0.067,0.087,0.13,0.192,0.248,0.272], // AngleX 30, AngleY 30
+];
+
+function sampleRows(t: readonly number[], f: number): number {
+  f = Math.max(0, Math.min(1, f));
+  let i = 0;
+  while (i < TURN_ROWS.length - 2 && TURN_ROWS[i + 1] < f) i++;
+  const g0 = TURN_ROWS[i], g1 = TURN_ROWS[i + 1];
+  return t[i] + (t[i + 1] - t[i]) * (f - g0) / (g1 - g0);
+}
+
+/** Edge shift toward the turn at height f, for |yaw| and pitch in [-1, 1]. */
+function turnShift(t: readonly (readonly number[])[], yaw: number, pitch: number, f: number): number {
+  const a = Math.min(1, Math.abs(yaw));
+  const pt = (Math.max(-1, Math.min(1, pitch)) + 1) * 2;
+  const pi = Math.min(3, Math.floor(pt)), pf = pt - pi;
+  const at = (row: number) => {
+    const half = sampleRows(t[row * 2], f);
+    return a <= 0.5 ? half * a * 2 : half + (sampleRows(t[row * 2 + 1], f) - half) * (a * 2 - 1);
+  };
+  return at(pi) + (at(pi + 1) - at(pi)) * pf;
+}
+
+// How far painted features swing with the turn, by pitch (AngleY -30 ... 30),
+// relative to a level head. Looking up, the face plane tips back and the features
+// travel a shorter arc; looking down they travel a longer one.
+const EYE_SWAY = [1.11, 1.02, 0.955, 0.79, 0.63] as const;
+const NOSE_SWAY = [1.13, 1.05, 0.99, 0.88, 0.79] as const;
+const MOUTH_SWAY = [1.08, 1.04, 0.99, 0.93, 0.875] as const;
 
 interface AlphaMap { w: number; h: number; data: Uint8Array }
 
@@ -271,10 +324,14 @@ class SkullSurface {
       // row into the turned silhouette and carry the interior along with each edge.
       const [l0, r0] = this.edgesAt(v);
       const f = (v - p.top) / (p.bot - p.top);
-      const near = sampleTable(TURN_NEAR, f), far = sampleTable(TURN_FAR, f);
-      const yaw = this.yaw, w = p.width;
-      const targetL = yaw * w * (yaw > 0 ? near : far) - this.pivotU;
-      const targetR = yaw * w * (yaw > 0 ? far : near) - this.pivotU;
+      const yaw = this.yaw, w = p.width * Math.sign(yaw);
+      const near = turnShift(TURN_NEAR, yaw, this.pitch, f);
+      const far = turnShift(TURN_FAR, yaw, this.pitch, f);
+      // Targets are relative to the same pitch without the turn.
+      this.offsetLevel(l0, v, role);
+      const targetL = this.du + w * (yaw > 0 ? near : far) - this.pivotU;
+      this.offsetLevel(r0, v, role);
+      const targetR = this.du + w * (yaw > 0 ? far : near) - this.pivotU;
       this.offset(l0, v, role, false);
       const cL = targetL - this.du;
       this.offset(r0, v, role, false);
@@ -289,6 +346,18 @@ class SkullSurface {
     }
     this.x = x + (du*this.c-dv*this.s)*this.size;
     this.y = y + (du*this.s+dv*this.c)*this.size;
+  }
+
+  /** offset() for the same pitch with the head facing forward. */
+  private offsetLevel(u: number, v: number, role: PartRole): void {
+    const { sinX, cosX, yaw } = this;
+    this.sinX = 0;
+    this.cosX = 1;
+    this.yaw = 0;
+    this.offset(u, v, role, false);
+    this.sinX = sinX;
+    this.cosX = cosX;
+    this.yaw = yaw;
   }
 
   private offset(u: number, v: number, role: PartRole, feature: boolean): void {
@@ -339,9 +408,17 @@ class SkullSurface {
     const lower = this.smooth((v/depth-0.25)/0.73);
     const turn = this.yaw;
     const cross = this.sinY*this.sinX*u*0.58;
+    // Looking up while turned, the jaw is seen from below as a shallow flat curve:
+    // the chin lifts instead of sliding down toward the turn.
+    const a = Math.min(1, Math.abs(turn));
+    const chinLift = depth*up*a*(1.6-0.6*a)*lower;
     if (feature || role === PartRole.BLUSH) {
       const nose = role === PartRole.NOSE;
       const lips = role >= PartRole.MOUTH_CLOSED && role <= PartRole.MOUTH_GENERIC;
+      if (feature) {
+        const sway = sampleTable(nose ? NOSE_SWAY : lips ? MOUTH_SWAY : EYE_SWAY, (this.pitch+1)/2);
+        du += dz*this.sinX*(sway-1);
+      }
       const center = lips ? this.mouth : nose ? this.mouth*0.5 : 0;
       const foreshorten = (v-center)*(0.11*up*up + 0.095*down*down);
       // Preserve the contour of each eye; arc the entire eye line around the skull.
@@ -349,7 +426,7 @@ class SkullSurface {
       const rise = nose ? 0.16 : lips ? 0.145 : 0.125;
       const fall = nose ? 0.23 : lips ? 0.20 : 0.225;
       dv = depth*((fall - 0.066*arc)*down - (rise - 0.095*arc)*up)
-           - foreshorten + cross;
+           - foreshorten + cross - 0.07*chinLift;
       if (role >= PartRole.EYE_IRIS && role <= PartRole.EYE_STARRY) {
         dv += depth*(0.022*down - 0.012*up);
       }
@@ -364,7 +441,7 @@ class SkullSurface {
       // Looking up, the chin stays nearly put while the features rise, so the
       // mouth-to-chin span opens; the lower jaw widens slightly instead of the cheeks.
       const jawY = depth*(down*(0.17-0.115*lower) - up*(0.20-0.235*lower))
-                    * (1-0.8*rim) + cross;
+                    * (1-0.8*rim) + (this.sinY > 0 ? cross*(1-lower) : cross) - 0.09*chinLift;
       dv += faceWeight*(jawY-dv);
       // Looking up shows the underside of the jaw: the lower face widens and shortens.
       const eyeBand = this.smooth((v/depth+0.45)/0.45)*(1-this.smooth((v/depth-0.3)/0.4));
