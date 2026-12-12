@@ -1246,6 +1246,25 @@ function buildAxisBreaks(
   return out;
 }
 
+/** Splits the cells of `breaks` (0-1 along an axis) that overlap [bandLo, bandHi] to `fineStep`. */
+function refineAxisBreaks(
+  breaks: number[],
+  start: number,
+  len: number,
+  bandLo: number,
+  bandHi: number,
+  fineStep: number
+): number[] {
+  const out: number[] = [breaks[0]];
+  for (let i = 1; i < breaks.length; i++) {
+    const a = breaks[i - 1], b = breaks[i];
+    const pa = start + a * len, pb = start + b * len;
+    const subdiv = pb > bandLo && pa < bandHi ? Math.max(1, Math.ceil((pb - pa) / fineStep)) : 1;
+    for (let k = 1; k <= subdiv; k++) out.push(a + ((b - a) * k) / subdiv);
+  }
+  return out;
+}
+
 function computeUnifiedAnchors(
   manifest: RigManifest,
   parts: LoadedPart[],
@@ -1795,6 +1814,16 @@ export class Live2DWebGLRenderer {
             uBreaks = ub;
             vBreaks = vb;
           }
+        }
+        const collarTop = renderConfig.collarTop;
+        if (collarTop !== undefined &&
+            (classified.role === PartRole.BODY_INNER || classified.role === PartRole.NECK_SHADOW)) {
+          // Rows every 3px through the neck, so the skin and its shade bend together
+          // and the collar's edge stays on the line it is pinned to.
+          const cy = collarTop * manifest.canvasHeight;
+          vBreaks = refineAxisBreaks(
+            vBreaks ?? Array.from({ length: baseRows + 1 }, (_, i) => i / baseRows),
+            meta.bounds.y, meta.bounds.h, cy - 48, cy + 8, 3);
         }
         if (meta.grip) {
           const { x, y, w, h } = meta.bounds;
@@ -2619,7 +2648,7 @@ export class Live2DWebGLRenderer {
     } else if (part.isTailGlow) {
       sparkleBoost = 0.22 + Math.abs(p.ParamTailSway) * 0.25;
     }
-    if (role === PartRole.NECK_SHADOW) {
+    if (role === PartRole.NECK_SHADOW && !this.fCollarPinned) {
       opacity *= Math.max(0.35, Math.min(1.0, 0.72 - ay * 0.35));
     }
 
@@ -2923,7 +2952,10 @@ export class Live2DWebGLRenderer {
           break;
         }
         case PartRole.NECK_SHADOW: {
-          this.applyNeckDeformInPlace(x + ax * 4.5, y - ay * 4.5);
+          // A collar-pinned neck carries its jaw shade like the skin under it, so the
+          // jaw slides over the shade as the head moves.
+          if (this.fCollarPinned) this.applyNeckDeformInPlace(x, y);
+          else this.applyNeckDeformInPlace(x + ax * 4.5, y - ay * 4.5);
           x = this.tmpX;
           y = this.tmpY;
           break;

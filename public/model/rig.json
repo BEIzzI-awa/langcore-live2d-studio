@@ -145,15 +145,15 @@
         0.5,
         0.3246527777777778
       ],
-      "meshCols": 6,
-      "meshRows": 4,
+      "meshCols": 10,
+      "meshRows": 12,
       "clipBy": "body_inner",
       "src": "./model/parts/neck_shadow.png",
       "bounds": {
-        "x": 401,
-        "y": 353,
-        "w": 63,
-        "h": 30
+        "x": 398,
+        "y": 332,
+        "w": 70,
+        "h": 49
       },
       "visible": true,
       "opacity": 1
