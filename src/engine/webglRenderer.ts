@@ -169,7 +169,9 @@ class SkullSurface {
     let z = temple;
     let curvature = 0;
     if (feature || role === PartRole.BLUSH) {
-      z = 0.90 - 0.37*side*side - 0.12*jaw + (role === PartRole.NOSE ? 0.11 : 0);
+      const lipsZ = role >= PartRole.MOUTH_CLOSED && role <= PartRole.MOUTH_GENERIC;
+      z = 0.83 - 0.37*side*side - 0.12*jaw
+        + (role === PartRole.NOSE ? 0.12 : lipsZ ? 0.07 : 0);
       curvature = 1;
     } else if (role === PartRole.FACE_BASE || role === PartRole.FACE_EXTRA) {
       z = cheek;
@@ -194,7 +196,7 @@ class SkullSurface {
     const dz = z*this.cosY + h*this.sinY*0.24;
     // Painted features foreshorten as a whole; only the face silhouette keeps its rim.
     const flatten = feature || role === PartRole.BLUSH ? 1
-      : 0.32+0.68*curvature*(1-rim)*(1-cap);
+      : 0.42+0.58*curvature*(1-rim)*(1-cap);
     let du = u*(this.cosX-1)*flatten + dz*this.sinX;
     let dv = h*(this.cosY-1)*0.65 - z*this.sinY
       + this.sinY * this.sinX * u * 0.43;
@@ -211,8 +213,8 @@ class SkullSurface {
       const foreshorten = (v-center)*(0.11*up*up + 0.095*down*down);
       // Preserve the contour of each eye; arc the entire eye line around the skull.
       const arc = Math.min(1,side*side);
-      const rise = nose ? 0.22 : lips ? 0.165 : 0.20;
-      const fall = nose ? 0.245 : lips ? 0.155 : 0.265;
+      const rise = nose ? 0.16 : lips ? 0.145 : 0.125;
+      const fall = nose ? 0.23 : lips ? 0.20 : 0.225;
       dv = depth*((fall - 0.066*arc)*down - (rise - 0.095*arc)*up)
            - foreshorten + cross;
       if (role >= PartRole.EYE_IRIS && role <= PartRole.EYE_STARRY) {
@@ -228,11 +230,18 @@ class SkullSurface {
          *(1-this.smooth((v/depth-0.96)/0.42));
       // Looking up, the chin stays nearly put while the features rise, so the
       // mouth-to-chin span opens; the lower jaw widens slightly instead of the cheeks.
-      const jawY = depth*(down*(0.17-0.137*lower) - up*(0.20-0.21*lower))
+      const jawY = depth*(down*(0.17-0.115*lower) - up*(0.20-0.235*lower))
                     * (1-0.8*rim) + cross;
       dv += faceWeight*(jawY-dv);
-      du += faceWeight*(u*(0.03*up*contour - 0.063*down*cheekBand)
-           + turn*(0.085*contour-0.038*rim));
+      // Looking up shows the underside of the jaw: the lower face widens and shortens.
+      const eyeBand = this.smooth((v/depth+0.45)/0.45)*(1-this.smooth((v/depth-0.3)/0.4));
+      du += faceWeight*(u*(0.085*up*eyeBand + 0.06*up*contour - 0.035*down*cheekBand)
+           + turn*(0.14*contour-0.038*rim));
+      // Far side of a turned face: the cheek under the eye tucks in toward the
+      // cheekbone while the temple above it stays out, so the contour breaks.
+      const far = this.smooth((u*Math.sign(turn) - 0.45)/0.5);
+      const under = this.smooth((v/depth - 0.05)/0.3)*(1 - this.smooth((v/depth - 0.62)/0.3));
+      du -= faceWeight*turn*far*(0.075*under - 0.03*(1 - this.smooth((v/depth + 0.1)/0.3)));
     } else if (role === PartRole.HAIR_BANGS) {
       dv += (1-cap)*(0.03*down-0.035*up);
     }
