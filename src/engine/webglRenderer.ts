@@ -547,14 +547,16 @@ class SkullSurface {
       const faceWeight = (1-cap)*(1-this.smooth((side-1.06)/0.34))
          *(1-this.smooth((v/depth-0.96)/0.42));
       // Looking up, the chin stays nearly put while the features rise, so the
-      // mouth-to-chin span opens; the lower jaw widens slightly instead of the cheeks.
+      // mouth-to-chin span opens.
       const jawY = depth*(down*(0.17-0.115*lower) - up*(0.20-0.235*lower))
                     * (1-0.8*rim) + (this.sinY > 0 ? cross*(1-lower) : cross*(1-0.6*lower)) - 0.09*chinLift;
       dv += faceWeight*(jawY-dv);
-      // Looking up shows the underside of the jaw: the lower face widens and shortens.
+      // Looking up shows the underside of the jaw: from the cheeks down, the face rounds
+      // out from a V into a U. Kept narrow there, it reads as a face looking down.
       const eyeBand = this.smooth((v/depth+0.45)/0.45)*(1-this.smooth((v/depth-0.3)/0.4));
-      du += faceWeight*(u*(0.085*up*eyeBand + 0.06*up*contour - 0.035*down*cheekBand)
-           + turn*(0.14*contour-0.038*rim));
+      const underJaw = this.smooth((v/depth-0.2)/0.45);
+      du += faceWeight*(u*(0.085*up*eyeBand + 0.145*up*underJaw + 0.06*up*contour
+           - 0.035*down*cheekBand) + turn*(0.14*contour-0.038*rim));
       // Far side of a turned face: the cheek under the eye tucks in toward the
       // cheekbone while the temple above it stays out, so the contour breaks.
       const far = this.smooth((u*Math.sign(turn) - 0.45)/0.5);
