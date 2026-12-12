@@ -104,6 +104,53 @@ const CHIN_HEIGHT: Readonly<Record<string, number>> = {
 // Head yaw at ParamAngleX = 30. The far eye of reference rigs keeps about half its width.
 const TURN_RAD = 0.66;
 
+// Outline of a face turned to ParamAngleX = 30, measured on a hand-rigged reference
+// model: how far each edge moves, per 5% of face height (forehead -> chin tip), in
+// units of the front face width. The near side flattens into the side of the head,
+// the jaw becomes one diagonal and the chin tip swings toward the turn.
+const TURN_NEAR = [0.106,0.192,0.228,0.25,0.26,0.262,0.262,0.26,0.25,0.236,0.214,
+  0.188,0.161,0.139,0.127,0.132,0.142,0.159,0.178,0.212,0.281];
+const TURN_FAR = [0.084,0.048,0.034,0.029,0.029,0.031,0.031,0.036,0.036,0.041,0.048,
+  0.05,0.053,0.06,0.079,0.111,0.127,0.13,0.137,0.185,0.272];
+
+interface AlphaMap { w: number; h: number; data: Uint8Array }
+
+/** Front-view face outline in the eye-line frame (interocular span units). */
+interface FaceProfile {
+  v0: number;
+  step: number;
+  L: Float32Array;
+  R: Float32Array;
+  top: number;
+  bot: number;
+  width: number;
+}
+
+function readAlpha(img: HTMLImageElement): AlphaMap | null {
+  try {
+    const w = img.naturalWidth, h = img.naturalHeight;
+    if (!w || !h || typeof document === 'undefined') return null;
+    const cv = document.createElement('canvas');
+    cv.width = w;
+    cv.height = h;
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0);
+    const d = ctx.getImageData(0, 0, w, h).data;
+    const a = new Uint8Array(w * h);
+    for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3];
+    return { w, h, data: a };
+  } catch {
+    return null;
+  }
+}
+
+function sampleTable(t: readonly number[], f: number): number {
+  const x = Math.max(0, Math.min(1, f)) * (t.length - 1);
+  const i = Math.min(t.length - 2, Math.floor(x));
+  return t[i] + (t[i + 1] - t[i]) * (x - i);
+}
+
 class SkullSurface {
   chin = 1;
   mouth = 0.6;
@@ -122,6 +169,60 @@ class SkullSurface {
   private cosY = 1;
   private yaw = 0;
   private pitch = 0;
+  private du = 0;
+  private dv = 0;
+  profile: FaceProfile | null = null;
+  /** Sideways head-pivot shift caused by the turn, in span units. */
+  pivotU = 0;
+
+  /** Traces the front-view face outline row by row in the eye-line frame. */
+  buildProfile(a: AlphaMap, b: { x: number; y: number; w: number; h: number }): FaceProfile | null {
+    if (!this.active) return null;
+    const corners = [[b.x, b.y], [b.x + b.w, b.y], [b.x, b.y + b.h], [b.x + b.w, b.y + b.h]];
+    let uMin = Infinity, uMax = -Infinity, vMin = Infinity, vMax = -Infinity;
+    for (const [x, y] of corners) {
+      const u = ((x - this.cx) * this.c + (y - this.cy) * this.s) / this.size;
+      const v = (-(x - this.cx) * this.s + (y - this.cy) * this.c) / this.size;
+      uMin = Math.min(uMin, u); uMax = Math.max(uMax, u);
+      vMin = Math.min(vMin, v); vMax = Math.max(vMax, v);
+    }
+    const step = 0.02, du = 0.008;
+    const n = Math.ceil((vMax - vMin) / step) + 1;
+    const L = new Float32Array(n).fill(NaN), R = new Float32Array(n).fill(NaN);
+    for (let i = 0; i < n; i++) {
+      const v = vMin + i * step;
+      for (let u = uMin; u <= uMax; u += du) {
+        const x = this.cx + (u * this.c - v * this.s) * this.size;
+        const y = this.cy + (u * this.s + v * this.c) * this.size;
+        const px = Math.floor((x - b.x) / b.w * a.w), py = Math.floor((y - b.y) / b.h * a.h);
+        if (px < 0 || py < 0 || px >= a.w || py >= a.h || a.data[py * a.w + px] < 128) continue;
+        if (Number.isNaN(L[i])) L[i] = u;
+        R[i] = u;
+      }
+    }
+    let first = -1, last = -1;
+    for (let i = 0; i < n; i++) if (!Number.isNaN(L[i])) { if (first < 0) first = i; last = i; }
+    if (first < 0 || last - first < 10) return null;
+    const m = last - first + 1;
+    const pl = new Float32Array(m), pr = new Float32Array(m);
+    let width = 0;
+    for (let i = 0; i < m; i++) {
+      const k = first + i;
+      pl[i] = Number.isNaN(L[k]) ? pl[i - 1] : L[k];
+      pr[i] = Number.isNaN(R[k]) ? pr[i - 1] : R[k];
+      width = Math.max(width, pr[i] - pl[i]);
+    }
+    const v0 = vMin + first * step;
+    return { v0, step, L: pl, R: pr, top: v0, bot: v0 + (m - 1) * step, width };
+  }
+
+  /** Front-view outline edges at height v. */
+  edgesAt(v: number): [number, number] {
+    const p = this.profile!;
+    const t = Math.max(0, Math.min(p.L.length - 1, (v - p.v0) / p.step));
+    const i = Math.min(p.L.length - 2, Math.floor(t)), f = t - i;
+    return [p.L[i] + (p.L[i + 1] - p.L[i]) * f, p.R[i] + (p.R[i + 1] - p.R[i]) * f];
+  }
 
   prepare(m: RigManifest, span: number, yaw: number, pitch: number): void {
     this.active = span > 0;
@@ -159,6 +260,38 @@ class SkullSurface {
     if (!this.yaw && !this.pitch) { this.x=x; this.y=y; return; }
     const u = ((x-this.cx)*this.c + (y-this.cy)*this.s)/this.size;
     const v = (-(x-this.cx)*this.s + (y-this.cy)*this.c)/this.size;
+    this.offset(u, v, role, feature);
+    let du = this.du;
+    const dv = this.dv;
+    const p = this.profile;
+    // Blush is paint on the cheek: it narrows with the face instead of spilling past it.
+    const faceRole = role === PartRole.FACE_BASE || role === PartRole.FACE_EXTRA || role === PartRole.BLUSH;
+    if (p && this.yaw && (faceRole || role === PartRole.EAR || role === PartRole.HAIR_SIDE)) {
+      // Rotation alone slides a front-view face sideways. Reshape its outline row by
+      // row into the turned silhouette and carry the interior along with each edge.
+      const [l0, r0] = this.edgesAt(v);
+      const f = (v - p.top) / (p.bot - p.top);
+      const near = sampleTable(TURN_NEAR, f), far = sampleTable(TURN_FAR, f);
+      const yaw = this.yaw, w = p.width;
+      const targetL = yaw * w * (yaw > 0 ? near : far) - this.pivotU;
+      const targetR = yaw * w * (yaw > 0 ? far : near) - this.pivotU;
+      this.offset(l0, v, role, false);
+      const cL = targetL - this.du;
+      this.offset(r0, v, role, false);
+      const cR = targetR - this.du;
+      const t = (u - l0) / Math.max(1e-3, r0 - l0);
+      let corr = cL * (1 - this.smooth(t / 0.65)) + cR * this.smooth((t - 0.35) / 0.65);
+      if (!faceRole) {
+        const outside = Math.max(l0 - u, u - r0, 0);
+        corr *= (1 - this.smooth(outside / 0.6)) * (1 - this.smooth((v - p.bot) / 0.5));
+      }
+      du += corr;
+    }
+    this.x = x + (du*this.c-dv*this.s)*this.size;
+    this.y = y + (du*this.s+dv*this.c)*this.size;
+  }
+
+  private offset(u: number, v: number, role: PartRole, feature: boolean): void {
     const cap = 1-this.smooth((v+1.0)/0.85);
     const side = Math.min(1.24,Math.abs(u));
     const rim = this.smooth((side-0.56)/0.53);
@@ -245,8 +378,8 @@ class SkullSurface {
     } else if (role === PartRole.HAIR_BANGS) {
       dv += (1-cap)*(0.03*down-0.035*up);
     }
-    this.x = x + (du*this.c-dv*this.s)*this.size;
-    this.y = y + (du*this.s+dv*this.c)*this.size;
+    this.du = du;
+    this.dv = dv;
   }
 }
 
@@ -370,6 +503,8 @@ interface LoadedPart {
   uvs: Float32Array;
   /** Grid layout for point sampling (grip bindings). */
   grid: GripGridMesh;
+  /** Alpha of the face base, used to trace its outline for head turns. */
+  alpha: AlphaMap | null;
   // Live per-frame shader outputs stored in-place (zero object/Map allocation)
   liveOpacity: number;
   liveLedGlow: number;
@@ -456,6 +591,8 @@ uniform vec3 u_faceAxis;
 uniform vec2 u_faceOrigin;
 uniform vec3 u_nose;     // projected nose tip (rig px), interocular span (rig px)
 uniform vec2 u_noseAxis; // cos/sin of the eye line after head roll
+uniform vec2 u_faceEdge[24]; // front face outline (left, right) per row, span units
+uniform vec3 u_faceRows;     // top, bottom row, 1 when the outline is known
 uniform int u_mode; // 0 = normal, 1 = wireframe, 2 = stencil-mask, 3 = cast-shadow
 
 out vec4 outColor;
@@ -521,9 +658,25 @@ void main() {
     float up = max(0.0,u_headAngles.y);
     float down = max(0.0,-u_headAngles.y);
     float side = smoothstep(0.33,1.04,abs(f.x));
-    float shade = smoothstep(0.18,0.92,-f.x*u_headAngles.x)*0.105;
-    shade += down*(0.038*smoothstep(0.10,0.74,f.y)+0.045*side);
+    float shade = down*(0.038*smoothstep(0.10,0.74,f.y)+0.045*side);
     c.rgb *= vec3(1.0)-vec3(0.62,1.0,0.88)*shade;
+    if (u_faceRows.z > 0.0 && u_headAngles.x != 0.0) {
+      // Near side of a turned head: a pale side plane.
+      float h = clamp((f.y-u_faceRows.x)/(u_faceRows.y-u_faceRows.x), 0.0, 1.0);
+      float t = h*23.0;
+      int i0 = int(floor(t));
+      int i1 = min(i0+1, 23);
+      vec2 e = mix(u_faceEdge[i0], u_faceEdge[i1], t-float(i0));
+      float s = (f.x-e.x)/max(1e-3, e.y-e.x);
+      float sn = u_headAngles.x > 0.0 ? s : 1.0-s;
+      float k = smoothstep(0.05, 0.85, abs(u_headAngles.x));
+      float plane = (1.0-smoothstep(0.10, 0.36, sn))*smoothstep(0.08, 0.30, h)*k;
+      // The painted blush already warms the lower cheek; keep the plane itself pale.
+      plane *= 1.0-0.6*smoothstep(0.55, 0.75, h);
+      c.rgb *= vec3(1.0) - vec3(0.0, 0.028, 0.03)*plane;
+    } else if (u_faceRows.z <= 0.0) {
+      c.rgb *= vec3(1.0)-vec3(0.62,1.0,0.88)*smoothstep(0.18,0.92,-f.x*u_headAngles.x)*0.105;
+    }
     if (u_nose.z > 0.0 && abs(u_headAngles.x) > 0.02) {
       // Nose in profile: a fold that points toward the turn, with the bridge
       // fading upward and the side plane shaded behind it.
@@ -1150,6 +1303,9 @@ export class Live2DWebGLRenderer {
   private uFaceOrigin: WebGLUniformLocation | null = null;
   private uNose: WebGLUniformLocation | null = null;
   private uNoseAxis: WebGLUniformLocation | null = null;
+  private uFaceEdge: WebGLUniformLocation | null = null;
+  private uFaceRows: WebGLUniformLocation | null = null;
+  private readonly faceEdgeData = new Float32Array(48);
   private noseRest: { manifest: RigManifest; x: number; y: number } | null = null;
   private facePass = false;
   private uMode: WebGLUniformLocation | null = null;
@@ -1247,6 +1403,8 @@ export class Live2DWebGLRenderer {
     this.uFaceOrigin = gl.getUniformLocation(this.program, 'u_faceOrigin');
     this.uNose = gl.getUniformLocation(this.program, 'u_nose');
     this.uNoseAxis = gl.getUniformLocation(this.program, 'u_noseAxis');
+    this.uFaceEdge = gl.getUniformLocation(this.program, 'u_faceEdge');
+    this.uFaceRows = gl.getUniformLocation(this.program, 'u_faceRows');
     this.uFaceAxis = gl.getUniformLocation(this.program, 'u_faceAxis');
     this.uMode = gl.getUniformLocation(this.program, 'u_mode');
   }
@@ -1371,12 +1529,14 @@ export class Live2DWebGLRenderer {
         const meta = sorted[i];
         const img = images[i];
 
-        const baseCols = Math.max(2, meta.meshCols);
-        const baseRows = Math.max(2, meta.meshRows);
+        const classified = classifyPartRole(meta);
+        // The turned face outline is reshaped per row; give the face enough rows for the jaw.
+        const faceMesh = classified.role === PartRole.FACE_BASE && SHOULDER_RIGS.has(manifest.packId) ? 28 : 0;
+        const baseCols = Math.max(2, meta.meshCols, faceMesh);
+        const baseRows = Math.max(2, meta.meshRows, faceMesh);
         if ((baseCols + 1) * (baseRows + 1) > 65535) {
           throw new Error(`Mesh exceeds the WebGL index limit for "${meta.id}"`);
         }
-        const classified = classifyPartRole(meta);
         const bustMode = classifyBustMode(classified.role, meta, manifest.bust);
         let uBreaks: number[] | null = null;
         let vBreaks: number[] | null = null;
@@ -1553,6 +1713,7 @@ export class Live2DWebGLRenderer {
           deformedPositions,
           uvs,
           grid: { positions: deformedPositions, cols, rows, uBreaks, vBreaks, ...meta.bounds },
+          alpha: faceMesh ? readAlpha(img) : null,
           liveOpacity: meta.opacity,
           liveLedGlow: 0,
           liveCheekBlush: 0,
@@ -1808,6 +1969,23 @@ export class Live2DWebGLRenderer {
     this.tmpY = this.fLiveHeadPivotY + rx * this.fSinHeadRoll + ry * this.fCosHeadRoll;
   }
 
+  private faceProfileCache: { part: LoadedPart; span: number; profile: FaceProfile | null } | null = null;
+
+  private faceProfileFor(manifest: RigManifest): FaceProfile | null {
+    if (!this.skull.active) return null;
+    const part = this.parts.find((p) => p.role === PartRole.FACE_BASE && p.alpha);
+    if (!part?.alpha) return null;
+    const c = this.faceProfileCache;
+    if (c && c.part === part && c.span === this.poseSpan) return c.profile;
+    // Traced at rest pose: the frame depends only on the manifest eye line and span.
+    const yaw = this.fAx, pitch = this.fAy;
+    this.skull.prepare(manifest, this.poseSpan, 0, 0);
+    const profile = this.skull.buildProfile(part.alpha, part.meta.bounds);
+    this.skull.prepare(manifest, this.poseSpan, yaw, pitch);
+    this.faceProfileCache = { part, span: this.poseSpan, profile };
+    return profile;
+  }
+
   /** Projects the painted nose tip the same way the nose part is deformed. */
   private setNoseUniforms(manifest: RigManifest): void {
     const gl = this.gl;
@@ -1914,8 +2092,10 @@ export class Live2DWebGLRenderer {
     // Leave room for tracking sources that already drive the body channels.
     this.neckJoin = NECK_JOINS[id];
     this.skull.prepare(manifest, this.poseSpan, this.fAx, this.fAy);
+    this.skull.profile = this.faceProfileFor(manifest);
     this.shoulderLift = this.poseSpan * 0.06 * this.fAy * (1 - 0.65 * Math.min(1, Math.abs(this.fBy)));
     this.shoulderTurn = this.poseSpan * 0.075 * this.fAx * (1 - Math.min(1, Math.abs(this.fBx)));
+    this.skull.pivotU = this.poseSpan ? this.shoulderTurn / this.poseSpan : 0;
     this.shoulderSlope = this.fAzRad * 0.135 * (1 - Math.min(1, Math.abs(this.fBzRad) * 4));
 
     // 1. Live Neck Base & Body Roll
@@ -3091,6 +3271,18 @@ export class Live2DWebGLRenderer {
       gl.uniform3f(this.uFaceAxis,b.w/unit,b.h/unit,this.skull.eyeAngle);
       gl.uniform2f(this.uFaceOrigin,(b.x-(l[0]+r[0])/2)/unit,(b.y-(l[1]+r[1])/2)/unit);
       this.setNoseUniforms(this.manifest);
+      const prof = this.skull.profile;
+      if (prof) {
+        for (let i = 0; i < 24; i++) {
+          const [el, er] = this.skull.edgesAt(prof.top + (prof.bot - prof.top) * i / 23);
+          this.faceEdgeData[i * 2] = el;
+          this.faceEdgeData[i * 2 + 1] = er;
+        }
+        gl.uniform2fv(this.uFaceEdge, this.faceEdgeData);
+        gl.uniform3f(this.uFaceRows, prof.top, prof.bot, 1);
+      } else {
+        gl.uniform3f(this.uFaceRows, 0, 1, 0);
+      }
       this.facePass = true;
     } else if (this.facePass) {
       gl.uniform2f(this.uHeadAngles,0,0);
