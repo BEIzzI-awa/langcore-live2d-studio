@@ -682,8 +682,8 @@
         0.4437607509541472,
         0.2421875
       ],
-      "meshCols": 8,
-      "meshRows": 4,
+      "meshCols": 24,
+      "meshRows": 10,
       "src": "./model/parts/eye_R_lashes_upper.png",
       "bounds": {
         "x": 334,
@@ -704,8 +704,8 @@
         0.5560960563252739,
         0.24111357307796796
       ],
-      "meshCols": 8,
-      "meshRows": 4,
+      "meshCols": 24,
+      "meshRows": 10,
       "src": "./model/parts/eye_L_lashes_upper.png",
       "bounds": {
         "x": 449,

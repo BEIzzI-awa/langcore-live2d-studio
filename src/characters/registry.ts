@@ -129,6 +129,7 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
     raw.render.collarTop === undefined
       ? undefined
       : asNumber(raw.render.collarTop, `${sourcePath}.render.collarTop`);
+  const lashBend = raw.render.lashBend === true;
   if (collarTop !== undefined && !(collarTop > 0 && collarTop < 1)) {
     throw new Error(`Invalid render.collarTop in ${sourcePath}: expected a canvas fraction between 0 and 1`);
   }
@@ -164,7 +165,12 @@ function parseCharacterPack(raw: unknown, sourcePath: string): CharacterPack {
     assetBase,
     rigUrl: `${assetBase}/${rigFile}`,
     avatar: { candidates, badgeStyle },
-    render: { bangsShadow, eyeGaze, ...(collarTop !== undefined ? { collarTop } : {}) },
+    render: {
+      bangsShadow,
+      eyeGaze,
+      ...(collarTop !== undefined ? { collarTop } : {}),
+      ...(lashBend ? { lashBend } : {}),
+    },
     props,
     license,
     i18n,

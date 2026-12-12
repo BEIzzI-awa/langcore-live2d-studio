@@ -16,6 +16,7 @@
       "offsetY": 11
     },
     "collarTop": 0.328,
+    "lashBend": true,
     "eyeGaze": {
       "irisX": 9.5,
       "irisUpY": 3.8,

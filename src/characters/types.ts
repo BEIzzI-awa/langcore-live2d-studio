@@ -41,6 +41,11 @@ export interface CharacterRenderConfig {
    * collar below moves with the body.
    */
   collarTop?: number;
+  /**
+   * Upper lashes ride the eye white's closing lid and thin out, so the shut eye is the lash
+   * itself; the closed-eye layer is then only used for smile-closed eyes.
+   */
+  lashBend?: boolean;
 }
 
 export interface CharacterAvatarConfig {
