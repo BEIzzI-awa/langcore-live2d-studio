@@ -414,9 +414,11 @@ uniform vec2 u_pan;
 uniform vec2 u_offsetPx;
 
 out vec2 v_uv;
+out vec2 v_pos;
 
 void main() {
   v_uv = a_uv;
+  v_pos = a_pos;
   float modelAspect = u_canvasSize.x / u_canvasSize.y;
   float viewAspect = u_viewportSize.x / u_viewportSize.y;
 
@@ -441,6 +443,7 @@ void main() {
 const FRAG_SRC = `#version 300 es
 precision highp float;
 in vec2 v_uv;
+in vec2 v_pos;
 
 uniform sampler2D u_tex;
 uniform float u_opacity;
@@ -451,6 +454,8 @@ uniform float u_sparkleBoost;
 uniform vec2 u_headAngles;
 uniform vec3 u_faceAxis;
 uniform vec2 u_faceOrigin;
+uniform vec3 u_nose;     // projected nose tip (rig px), interocular span (rig px)
+uniform vec2 u_noseAxis; // cos/sin of the eye line after head roll
 uniform int u_mode; // 0 = normal, 1 = wireframe, 2 = stencil-mask, 3 = cast-shadow
 
 out vec4 outColor;
@@ -519,6 +524,32 @@ void main() {
     float shade = smoothstep(0.18,0.92,-f.x*u_headAngles.x)*0.105;
     shade += down*(0.038*smoothstep(0.10,0.74,f.y)+0.045*side);
     c.rgb *= vec3(1.0)-vec3(0.62,1.0,0.88)*shade;
+    if (u_nose.z > 0.0 && abs(u_headAngles.x) > 0.02) {
+      // Nose in profile: a fold that points toward the turn, with the bridge
+      // fading upward and the side plane shaded behind it.
+      vec2 d = v_pos - u_nose.xy;
+      vec2 q = vec2(u_noseAxis.x*d.x + u_noseAxis.y*d.y,
+                   -u_noseAxis.y*d.x + u_noseAxis.x*d.y) / u_nose.z;
+      float yaw = u_headAngles.x;
+      float k = smoothstep(0.08, 0.75, abs(yaw));
+      q.x *= sign(yaw);
+      vec2 B = vec2(-0.05*k, -0.16);
+      vec2 C = vec2(-0.035*k, 0.062);
+      float aa = max(fwidth(q.x), fwidth(q.y));
+      float w = max(0.0045, aa*0.6);
+      float tU = clamp(dot(q,B)/dot(B,B), 0.0, 1.0);
+      float tL = clamp(dot(q,C)/dot(C,C), 0.0, 1.0);
+      float lineU = (1.0-smoothstep(w*0.8, w*0.8+aa, length(q-B*tU))) * (1.0-tU) * 0.45;
+      float wL = w*(1.25-0.65*tL);
+      float lineL = (1.0-smoothstep(wL, wL+aa, length(q-C*tL))) * (1.0-0.45*tL);
+      float line = max(lineU, lineL) * k;
+      float edge = q.y < 0.0 ? B.x*(q.y/B.y) : C.x*(q.y/C.y);
+      float behind = edge - q.x;
+      float plane = smoothstep(0.0, 0.015, behind) * (1.0-smoothstep(0.02, 0.10, behind))
+        * smoothstep(-0.18, -0.06, q.y) * (1.0-smoothstep(0.04, 0.09, q.y)) * k;
+      c.rgb *= vec3(1.0) - vec3(0.30, 0.70, 0.62)*plane*0.14;
+      c.rgb = mix(c.rgb, c.rgb*vec3(0.66, 0.40, 0.40), line*0.8);
+    }
   }
   outColor = vec4(c.rgb * u_opacity, c.a * u_opacity);
 }
@@ -1117,6 +1148,9 @@ export class Live2DWebGLRenderer {
   private uHeadAngles: WebGLUniformLocation | null = null;
   private uFaceAxis: WebGLUniformLocation | null = null;
   private uFaceOrigin: WebGLUniformLocation | null = null;
+  private uNose: WebGLUniformLocation | null = null;
+  private uNoseAxis: WebGLUniformLocation | null = null;
+  private noseRest: { manifest: RigManifest; x: number; y: number } | null = null;
   private facePass = false;
   private uMode: WebGLUniformLocation | null = null;
 
@@ -1211,6 +1245,8 @@ export class Live2DWebGLRenderer {
     this.uSparkleBoost = gl.getUniformLocation(this.program, 'u_sparkleBoost');
     this.uHeadAngles = gl.getUniformLocation(this.program, 'u_headAngles');
     this.uFaceOrigin = gl.getUniformLocation(this.program, 'u_faceOrigin');
+    this.uNose = gl.getUniformLocation(this.program, 'u_nose');
+    this.uNoseAxis = gl.getUniformLocation(this.program, 'u_noseAxis');
     this.uFaceAxis = gl.getUniformLocation(this.program, 'u_faceAxis');
     this.uMode = gl.getUniformLocation(this.program, 'u_mode');
   }
@@ -1770,6 +1806,29 @@ export class Live2DWebGLRenderer {
     ry += symCurveY;
     this.tmpX = this.fLiveHeadPivotX + rx * this.fCosHeadRoll - ry * this.fSinHeadRoll;
     this.tmpY = this.fLiveHeadPivotY + rx * this.fSinHeadRoll + ry * this.fCosHeadRoll;
+  }
+
+  /** Projects the painted nose tip the same way the nose part is deformed. */
+  private setNoseUniforms(manifest: RigManifest): void {
+    const gl = this.gl;
+    if (this.noseRest?.manifest !== manifest) {
+      const nose = manifest.parts.find((p) => p.id === 'nose');
+      this.noseRest = nose
+        ? { manifest, x: nose.bounds.x + nose.bounds.w / 2, y: nose.bounds.y + nose.bounds.h * 0.6 }
+        : { manifest, x: NaN, y: NaN };
+    }
+    const rest = this.noseRest;
+    if (!Number.isFinite(rest.x)) {
+      gl.uniform3f(this.uNose, 0, 0, 0);
+      return;
+    }
+    const role = this.skullRole;
+    this.skullRole = PartRole.NOSE;
+    this.applyHeadTransformInPlace(rest.x, rest.y, 0.88, 0.78, 0.04, true);
+    this.skullRole = role;
+    const angle = this.skull.eyeAngle + Math.atan2(this.fSinHeadRoll, this.fCosHeadRoll);
+    gl.uniform3f(this.uNose, this.tmpX, this.tmpY, this.poseSpan);
+    gl.uniform2f(this.uNoseAxis, Math.cos(angle), Math.sin(angle));
   }
 
   private relaxHairInPlace(restY: number): void {
@@ -3031,6 +3090,7 @@ export class Live2DWebGLRenderer {
       gl.uniform2f(this.uHeadAngles,this.fAx,this.fAy);
       gl.uniform3f(this.uFaceAxis,b.w/unit,b.h/unit,this.skull.eyeAngle);
       gl.uniform2f(this.uFaceOrigin,(b.x-(l[0]+r[0])/2)/unit,(b.y-(l[1]+r[1])/2)/unit);
+      this.setNoseUniforms(this.manifest);
       this.facePass = true;
     } else if (this.facePass) {
       gl.uniform2f(this.uHeadAngles,0,0);
