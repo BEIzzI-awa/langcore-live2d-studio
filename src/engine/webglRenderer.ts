@@ -3459,7 +3459,26 @@ export class Live2DWebGLRenderer {
         case PartRole.EYE_LASHES_LOWER: {
           const smile = isLeftPart ? smileL : smileR;
           const arch = evalBezierPath1D(u, 0.1, 1.0, 1.0, 0.1);
-          y -= smile * 4.2 * arch;
+          const bot0 = this.fLashBend ? this.lidYAt(isLeftPart, x, true) : NaN;
+          if (bot0 === bot0) {
+            // Move with the eye white's bottom edge exactly as EYE_SCLERA squashes and lifts
+            // it, so no band of skin opens between the white and the lower lid when the eye
+            // narrows or smiles.
+            const open = isLeftPart ? openL : openR;
+            const sc = this.partMap.get(isLeftPart ? 'eye_L_sclera' : 'eye_R_sclera')!.meta.bounds;
+            const eyeCy = sc.y + sc.h * 0.58;
+            const lidScaleY = 0.05 + Math.max(0.04, open) * 0.95;
+            let dy = (bot0 - eyeCy) * (lidScaleY - 1);
+            const vs = (bot0 - sc.y) / sc.h;
+            if (smile > 0.01 && vs > 0.5) {
+              const us = Math.max(0, Math.min(1, (x - sc.x) / sc.w));
+              dy -= smile * 4.2 * evalBezierPath1D(us, 0, 1.0, 1.0, 0) * ((vs - 0.5) / 0.5);
+            }
+            const reach = Math.max(0, 1 - this.lidOutside(isLeftPart, x) / 10);
+            y += dy * reach - smile * 4.2 * arch * (1 - reach);
+          } else {
+            y -= smile * 4.2 * arch;
+          }
           const sideSign = isLeftPart ? 1 : -1;
           x = boxCx + (x - boxCx) * (1 - Math.max(0, -ax * sideSign) * 0.10);
           this.applyHeadTransformInPlace(x, y, 0.72, 0.68, 0.05, true);

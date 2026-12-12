@@ -43,7 +43,8 @@ export interface CharacterRenderConfig {
   collarTop?: number;
   /**
    * Upper lashes ride the eye white's closing lid and thin out, so the shut eye is the lash
-   * itself; the closed-eye layer is then only used for smile-closed eyes.
+   * itself; the closed-eye layer is then only used for smile-closed eyes. Lower lashes ride
+   * the white's bottom edge the same way, so none of the face shows under a narrowed eye.
    */
   lashBend?: boolean;
 }
