@@ -865,9 +865,9 @@
       "src": "./model/parts/mouth_teeth.png",
       "bounds": {
         "x": 416,
-        "y": 322,
-        "w": 31,
-        "h": 11
+        "y": 323,
+        "w": 32,
+        "h": 25
       },
       "visible": true,
       "opacity": 1
@@ -889,7 +889,7 @@
         "x": 406,
         "y": 319,
         "w": 52,
-        "h": 38
+        "h": 40
       },
       "visible": true,
       "opacity": 1
