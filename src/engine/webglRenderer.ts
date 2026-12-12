@@ -329,15 +329,32 @@ class SkullSurface {
       const far = turnShift(TURN_FAR, yaw, this.pitch, f);
       // Targets are relative to the same pitch without the turn.
       this.offsetLevel(l0, v, role);
-      const targetL = this.du + w * (yaw > 0 ? near : far) - this.pivotU;
+      let targetL = this.du + w * (yaw > 0 ? near : far) - this.pivotU;
       this.offsetLevel(r0, v, role);
-      const targetR = this.du + w * (yaw > 0 ? far : near) - this.pivotU;
+      let targetR = this.du + w * (yaw > 0 ? far : near) - this.pivotU;
+      // A turn narrows a row but never folds it. At the chin tip the rows are a few
+      // pixels wide, less than the measured difference between their edge shifts.
+      const w0 = r0 - l0;
+      const fold = 0.35 * w0 - (w0 + targetR - targetL);
+      if (fold > 0) {
+        targetL -= fold / 2;
+        targetR += fold / 2;
+      }
       this.offset(l0, v, role, false);
       const cL = targetL - this.du;
       this.offset(r0, v, role, false);
       const cR = targetR - this.du;
-      const t = (u - l0) / Math.max(1e-3, r0 - l0);
+      // Wide rows: the edges reshape the silhouette while the middle of the face keeps
+      // its rotation. Narrow rows toward the chin move as one piece between their
+      // edges; otherwise the middle of the chin tip lags a few pixels behind both
+      // edges and the line art there pinches into a notch.
+      const t = (u - l0) / Math.max(1e-3, w0);
       let corr = cL * (1 - this.smooth(t / 0.65)) + cR * this.smooth((t - 0.35) / 0.65);
+      const narrow = 1 - this.smooth((w0 / p.width - 0.25) / 0.45);
+      if (narrow > 0) {
+        const tu = (u - (l0 + r0) / 2) / Math.max(w0, 0.12 * p.width) + 0.5;
+        corr += (cL + (cR - cL) * this.smooth(tu) - corr) * narrow;
+      }
       if (!faceRole) {
         const outside = Math.max(l0 - u, u - r0, 0);
         corr *= (1 - this.smooth(outside / 0.6)) * (1 - this.smooth((v - p.bot) / 0.5));
