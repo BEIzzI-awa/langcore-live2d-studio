@@ -26,8 +26,32 @@ jobs:
             const numbers = [...new Set(matches.map((m) => Number(m[1])))];
 
             if (numbers.length === 0) {
+              // Docs-only PRs may skip the Issue with a "No-Issue: docs" line.
+              if (/^\s*No-Issue:\s*docs\b/im.test(pr.body || '')) {
+                const files = await github.paginate(github.rest.pulls.listFiles, {
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: pr.number,
+                  per_page: 100,
+                });
+                const isDoc = (f) => /\.(md|txt)$/i.test(f) || f.startsWith('docs/');
+                const offenders = files
+                  .filter((f) => !isDoc(f.filename) || (f.previous_filename && !isDoc(f.previous_filename)))
+                  .map((f) => f.filename);
+                if (offenders.length === 0) {
+                  core.info(`No-Issue: docs accepted (${files.length} docs-only file(s)).`);
+                  return;
+                }
+                core.setFailed(
+                  `"No-Issue: docs" only covers *.md, *.txt and docs/**. These files need an Issue: ${offenders.join(', ')}. ` +
+                  '「No-Issue: docs」只适用于 *.md、*.txt 和 docs/** 的改动，上面这些文件需要先开 Issue。'
+                );
+                return;
+              }
+
               core.setFailed(
-                'Every PR must reference an Issue with Fixes #N / Closes #N / Resolves #N. Open an issue first. 每个 PR 必须先有 Issue，并用 Fixes #编号 关联。'
+                'Every PR must reference an Issue with Fixes #N / Closes #N / Resolves #N (docs-only PRs: "No-Issue: docs"). Open an issue first. ' +
+                '每个 PR 必须先有 Issue，并用 Fixes #编号 关联；只改文档的 PR 可以写「No-Issue: docs」。'
               );
               return;
             }

@@ -13,6 +13,7 @@
     "deploy": "wrangler deploy --config config/wrangler.jsonc",
     "test": "npm run test:pet",
     "test:pet": "node --test tests/*.test.mjs",
+    "review:self": "node scripts/pr-self-review.mjs",
     "mcp:agent": "node scripts/agent-mcp-server.mjs",
     "agent:gemini-live": "node scripts/agent-gemini-live.mjs",
     "workshop:sync": "node scripts/sync-workshop.mjs",
