@@ -103,12 +103,22 @@ Keep the canvas lock block. If the tool still saves a `.jpg`, convert it to PNG 
 
 The four-pass split stops at `05_nose_mouth` and the open eyes. Use these prompts for the parts it does not produce. They are starting points: check every result against the list at the end of this section.
 
-**Prepare the reference.** On an `864×1152` canvas a mouth is only about 35 px wide, too small for an image model to draw cleanly. Crop a square around the head from the master, upscale it to at least 1024×1024 and write down the crop box. Attach that crop to every prompt below. Afterwards scale each result back to the crop size and paste it at the same box on an empty full-size canvas, so that every part shares the master's coordinates. Append the transparent block from §3.1 to each layer prompt. Because the reference is now a square crop, start each prompt with this canvas lock instead of the 3:4 one:
+**Prepare the reference.** On an `864×1152` canvas a mouth is only about 35 px wide, too small for an image model to draw cleanly. Crop a square around the head from the master, including the neck down to the collar, upscale it to at least 1024×1024 and write down the crop box. Attach that crop to every prompt below. Afterwards scale each result back to the crop size and paste it at the same box on an empty full-size canvas, so that every part shares the master's coordinates. Append the transparent block from §3.1 to each layer prompt. Because the reference is now a square crop, start each prompt with this canvas lock instead of the 3:4 one:
 
 ```text
 Canvas lock: keep the exact square framing of the reference image, with the same pixel
 coordinates, scale and empty margins. Do not crop, zoom, rotate or recenter anything.
 ```
+
+**If the mouth in the artwork is open,** make a closed-mouth version of the crop first, and use it as the "head crop" in every step below:
+
+```text
+Using the attached head crop as the exact reference, change ONLY the mouth: close it into one
+gentle, relaxed smile line at the same position, with clean skin where the open mouth was.
+Same line art, colors and shading. Keep everything else unchanged.
+```
+
+Skip the transparent block for this image too.
 
 **Step 1: draw the open mouth on the face.** Generate one opaque reference first. Taking all four open-mouth layers from the same drawing keeps their outlines aligned.
 
@@ -140,7 +150,7 @@ Skip the transparent block here. Attach the result as the reference for the four
 | `mouth_pout` | `Draw ONLY a small rounded "oo" mouth, centered on the original mouth and about half as wide. Include its outline and its dark interior in this one layer. No skin around it.` |
 | `mouth_closed` | `Draw ONLY the closed mouth line exactly as it is in the reference. Remove the nose, the skin and everything else.` |
 
-If `05_nose_mouth` is already clean, do not regenerate it. Erase the mouth to get `nose`, and erase the nose to get `mouth_closed`.
+If `05_nose_mouth` is already clean and its mouth is closed, do not regenerate it. Erase the mouth to get `nose`, and erase the nose to get `mouth_closed`.
 
 **Step 4: closed eyes.** One call per eye. `_R` is the character's right eye, on the **viewer's left**:
 
@@ -165,7 +175,8 @@ Save it as `eye_R_closed`. Repeat with "viewer's right" for `eye_L_closed`. The 
 1. Stack `mouth_cavity`, `mouth_tongue`, `mouth_teeth` and `mouth_lip_open` in that order over `face_base`, with the tongue and teeth clipped to the cavity. The result must match step 1, with no gap between the outline and the fill.
 2. Hide all mouth and eye layers. `face_base` must show clean skin there. A leftover mouth line will show through every expression.
 3. Place each closed eye over `face_base` with that eye's open layers hidden. It must sit at the height of the open eye, with no trace of eye white or skin around it.
-4. Check each mouth layer's alpha edges with `npm run texture-viewer`, then test blinks, a smile and A/I/U/E/O in the Studio.
+
+After packing, check each mouth layer's alpha edges with `npm run texture-viewer`, then test blinks, a smile and A/I/U/E/O in the Studio.
 
 ## 4. Automated Rig Extraction (`scripts/recipes/<id>.recipe.mjs` & `rigkit`)
 Write a deterministic Node + `pngjs` recipe script using `scripts/rigkit/index.mjs` that:

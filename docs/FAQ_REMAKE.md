@@ -49,6 +49,8 @@
 | `05_nose_mouth` | [p2_face.txt](../scripts/nb3-batch-split/prompts/p2_face.txt) 的 Layer 4 |
 | `mouth_*`、`eye_R_closed`、`eye_L_closed`、`ear_*`、`neck_shadow` | 四轮拆件不产出这些，用[现成提示词](../.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md#33-mouth-kit-and-closed-eyes-copyable-prompts)逐个生成。耳朵和颈部阴影可选 |
 
+每个提示词文件对应一整轮拆件，输入是头部裁切图。手动补单件时，附上头部裁切图，只复制那一层的段落，并说明只要这一层，再把结果贴回原来的裁切位置。裁切、画布锁定和透明背景的写法见 [§3.3](../.agents/skills/nb3-live2d-studio/references/nb3-part-decomposition.md#33-mouth-kit-and-closed-eyes-copyable-prompts)。
+
 有 API key 时，[batch_split.py](../scripts/nb3-batch-split/README.md) 会生成并对齐前三行的图层。`npm run check:packs` 需要先装 [Node.js](https://nodejs.org/)。
 
 ---
