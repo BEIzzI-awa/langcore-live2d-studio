@@ -2316,8 +2316,12 @@ export function App() {
       }
 
       if (audioActiveRef.current) {
-        const lip = audioRef.current.getMouthOpen();
-        if (lip > 0.03) {
+        const lip = audioRef.current.getMouthOpen({
+          dtSec: dt,
+          smoothing: trackingConfigRef.current.smoothing,
+          sensitivity: trackingConfigRef.current.mouthSensitivity,
+        });
+        if (lip > 0.001) {
           working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, lip);
         }
       }
