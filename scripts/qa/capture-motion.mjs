@@ -322,6 +322,13 @@ async function captureScenario(s, args, name, outDir, label) {
   q.set('obs', '1');
   q.set('mode', 'manual');
   if (args.pack) q.set('char', args.pack);
+  // OBS mode follows the server's shared control state, which overrides ?char=. Seed it with the pack.
+  if (args.pack) {
+    const res = await fetch(new URL('/api/iphone/control', s.base), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ characterId: args.pack }),
+    });
+    if (!res.ok) throw new Error(`could not select pack "${args.pack}" (HTTP ${res.status})`);
+  }
   const url = `${s.base}?${q.toString()}`;
   await cdp.send('Page.navigate', { url });
 
@@ -392,14 +399,13 @@ function compose(args, name, outA, outB, out) {
   const W = args.width, H = args.height, Hc = H - HUD_H;
   const fa = join(outA, 'frames', name, 'f%05d.png');
   const fb = join(outB, 'frames', name, 'f%05d.png');
-  const statsFile = join(out, `${name}.diffstats.txt`);
-  execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-framerate', String(args.fps), '-i', fa, '-framerate', String(args.fps), '-i', fb,
-    '-lavfi', `[0]crop=${W}:${Hc}:0:0,format=gbrp[a];[1]crop=${W}:${Hc}:0:0,format=gbrp[b];[a][b]blend=all_mode=difference,format=gray,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=${statsFile}`,
-    '-f', 'null', '-']);
-  const yavg = readFileSync(statsFile, 'utf8').split('\n').filter((l) => l.includes('YAVG')).map((l) => Number(l.split('=')[1]));
+  // Print stats to stdout: a Windows path inside a filtergraph needs its own escaping.
+  const stats = execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-framerate', String(args.fps), '-i', fa, '-framerate', String(args.fps), '-i', fb,
+    '-lavfi', `[0]crop=${W}:${Hc}:0:0,format=gbrp[a];[1]crop=${W}:${Hc}:0:0,format=gbrp[b];[a][b]blend=all_mode=difference,format=gray,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-`,
+    '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  const yavg = stats.split('\n').filter((l) => l.includes('YAVG')).map((l) => Number(l.split('=')[1]));
   writeFileSync(join(out, `${name}.diff.csv`), 'frame,t_s,mean_abs_luma_diff\n' +
     yavg.map((v, i) => `${i},${(i / args.fps).toFixed(3)},${v.toFixed(4)}`).join('\n') + '\n');
-  rmSync(statsFile, { force: true });
   const SW = 3 * W, SH = 32;
   const maxV = Math.max(1e-6, ...yavg);
   const px = Buffer.alloc(SW * SH * 3);
