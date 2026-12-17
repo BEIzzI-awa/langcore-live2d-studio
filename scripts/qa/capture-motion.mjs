@@ -20,6 +20,15 @@ const REPO = fileURLToPath(new URL('../..', import.meta.url));
 const WIN = process.platform === 'win32';
 const HUD_H = 28; // bottom band holding the HUD; excluded from compare diffs
 
+// Localized display names of an enabled pack. The app falls back to the default character for any other id.
+function packNames(repo, id) {
+  const file = join(repo, 'src', 'characters', id, 'pack.json');
+  if (!existsSync(file)) throw new Error(`unknown pack "${id}" in ${repo}`);
+  const pack = JSON.parse(readFileSync(file, 'utf8'));
+  if (pack.disabled) throw new Error(`pack "${id}" is disabled in ${repo}`);
+  return Object.values(pack.i18n ?? {}).map((copy) => copy?.name).filter(Boolean);
+}
+
 function parseArgs(argv) {
   const a = { repo: REPO, fps: 60, size: '720x960', warmup: 1, query: '', hud: true, gl: 'gpu' };
   for (let i = 0; i < argv.length; i++) {
@@ -47,6 +56,7 @@ function parseArgs(argv) {
     const rel = relative(r, a.out);
     if (!rel || (!rel.startsWith('..') && !isAbsolute(rel))) throw new Error(`--out must be outside the checkout ${r}`);
   }
+  if (a.pack) for (const r of [a.repo, a.compare].filter(Boolean)) packNames(r, a.pack);
   if (a.duration != null && !(a.duration > 0)) throw new Error('--duration must be > 0 seconds');
   const [w, h] = a.size.split('x').map(Number);
   a.width = w;
@@ -344,6 +354,12 @@ async function captureScenario(s, args, name, outDir, label) {
     if (st && st.rs === 'complete' && st.demo && netIdle && st.tex > 0 && st.texIdle > 1000) break;
     if (Date.now() - t0 > (Number(process.env.VIS_READY_MS) || 60000)) throw new Error(`page not ready: ${JSON.stringify(st)} inflight=${JSON.stringify([...inflight.values()])}`);
     await sleep(250);
+  }
+  if (args.pack) {
+    const title = await cdp.eval('document.title');
+    if (!packNames(s.repo, args.pack).some((name) => title.endsWith(` \u00b7 ${name}`))) {
+      throw new Error(`pack "${args.pack}" was not loaded; the page shows "${title}"`);
+    }
   }
   const glInfo = await cdp.eval('window.__vis.glInfo()');
   const hasDriver = typeof sc.params === 'function';
