@@ -749,6 +749,11 @@ export interface AudioLipSyncSampleOptions {
   sensitivity?: number;
 }
 
+const NOISE_FLOOR_START = 0.018;
+// The noise floor may only rise to the quietest level heard over the last one to two windows.
+// Speech dips between syllables and breaths, so it never counts as noise; a steady hum does.
+const NOISE_MIN_WINDOW_SEC = 3;
+
 export class AudioLipSyncAnalyzer {
   private ctx: AudioContext | null = null;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
@@ -758,7 +763,10 @@ export class AudioLipSyncAnalyzer {
   private envVol = 0;
   private smoothVol = 0;
   private holdTimer = 0;
-  private noiseFloor = 0.018;
+  private noiseFloor = NOISE_FLOOR_START;
+  private noiseWindowSec = 0;
+  private noiseWindowMin = Infinity;
+  private prevNoiseWindowMin = 0;
   private sessionSeq = 0;
   private resumeToken = 0;
   private resumeInFlight = false;
@@ -997,7 +1005,10 @@ export class AudioLipSyncAnalyzer {
     this.envVol = 0;
     this.smoothVol = 0;
     this.holdTimer = 0;
-    this.noiseFloor = 0.018;
+    this.noiseFloor = NOISE_FLOOR_START;
+    this.noiseWindowSec = 0;
+    this.noiseWindowMin = Infinity;
+    this.prevNoiseWindowMin = 0;
   }
 
   public getMouthOpen(options?: AudioLipSyncSampleOptions): number {
@@ -1054,14 +1065,22 @@ export class AudioLipSyncAnalyzer {
     }
     const rms = Math.sqrt(sumSq / len);
 
-    // Slow adaptive noise floor (tracks down quickly, adapts up gently only during quiet room hum)
+    // Slow adaptive noise floor: tracks down quickly, rises gently toward the recent minimum level
+    this.noiseWindowMin = Math.min(this.noiseWindowMin, rms);
+    const recentMin = Math.min(this.noiseWindowMin, this.prevNoiseWindowMin);
     if (rms < this.noiseFloor) {
       this.noiseFloor += (rms - this.noiseFloor) * (1 - Math.exp(-dt / 0.25));
-    } else if (rms < this.noiseFloor + 0.025) {
+    } else if (recentMin > this.noiseFloor && recentMin < this.noiseFloor + 0.025) {
       this.noiseFloor = Math.min(
         0.06,
-        this.noiseFloor + (rms - this.noiseFloor) * (1 - Math.exp(-dt / 2.5)),
+        this.noiseFloor + (recentMin - this.noiseFloor) * (1 - Math.exp(-dt / 2.5)),
       );
+    }
+    this.noiseWindowSec += dt;
+    if (this.noiseWindowSec >= NOISE_MIN_WINDOW_SEC) {
+      this.prevNoiseWindowMin = this.noiseWindowMin;
+      this.noiseWindowMin = Infinity;
+      this.noiseWindowSec = 0;
     }
 
     const smoothing = clamp(options?.smoothing ?? 0.35, 0.05, 0.85);
@@ -1071,7 +1090,8 @@ export class AudioLipSyncAnalyzer {
 
     // Soft-knee noise gate + natural voice compression (avoids binary 0/1 clipping on normal speech)
     const x = clamp((rms - gateLow) / gateSpan, 0, 1);
-    const knee = x < 0.2 ? x * x * (3 - 2 * x) : 1;
+    const u = Math.min(1, x / 0.2);
+    const knee = u * u * (3 - 2 * u);
     const target = x > 0 ? clamp(Math.pow(x, 0.72) * (0.25 + 0.75 * knee), 0, 1) : 0;
 
     // Two-stage dt-invariant vocal muscle envelope:

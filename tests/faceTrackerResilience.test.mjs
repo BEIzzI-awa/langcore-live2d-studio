@@ -959,3 +959,71 @@ test('AudioLipSyncAnalyzer produces consistent dt-invariant attack and smooth sy
   assert.ok(r60.afterBriefDip > r60.at100ms * 0.55, 'brief inter-syllable dip should hold smoothly without snapping shut');
   assert.ok(r60.afterSilence < 0.05 && r144.afterSilence < 0.05, 'sustained silence should close mouth cleanly');
 });
+
+// Analyzer fed with a tone whose RMS level (0..1) the test sets.
+async function createLevelAnalyzer() {
+  const input = { rms: 0 };
+  const { MockAudioContext } = createMockAudioContextHarness({
+    initialState: 'running',
+    fillSamples(buf) {
+      const amp = input.rms * Math.SQRT2 * 128;
+      for (let i = 0; i < buf.length; i++) buf[i] = Math.round(128 + Math.sin((i / buf.length) * Math.PI * 14) * amp);
+    },
+  });
+  const analyzer = new AudioLipSyncAnalyzer({
+    audioContextCtor: MockAudioContext,
+    getUserMedia: async () => createFakeStream().stream,
+  });
+  await analyzer.start();
+  const run = (rms, sec) => {
+    input.rms = rms;
+    let peak = 0, last = 0;
+    for (let i = 0; i < Math.round(sec * 60); i++) {
+      last = analyzer.getMouthOpen({ dtSec: 1 / 60 });
+      peak = Math.max(peak, last);
+    }
+    return { peak, last };
+  };
+  return { analyzer, run };
+}
+
+test('AudioLipSyncAnalyzer opens the mouth gradually as the voice gets louder', async () => {
+  let prev = 0;
+  for (let rms = 0.02; rms <= 0.2; rms += 0.002) {
+    const { analyzer, run } = await createLevelAnalyzer();
+    run(0, 2);
+    const { last } = run(rms, 1);
+    analyzer.stop();
+    assert.ok(last >= prev - 0.01, `mouth closed as level rose to ${rms.toFixed(3)}: ${prev} -> ${last}`);
+    assert.ok(last - prev < 0.06, `mouth jumped at level ${rms.toFixed(3)}: ${prev} -> ${last}`);
+    prev = last;
+  }
+  assert.ok(prev > 0.9);
+});
+
+test('AudioLipSyncAnalyzer keeps following a quiet voice but learns a steady hum as noise', async () => {
+  const voice = await createLevelAnalyzer();
+  const syllables = (sec) => {
+    let peak = 0;
+    for (let t = 0; t < sec; t += 0.25) {
+      peak = Math.max(peak, voice.run(0.04, 0.18).peak);
+      voice.run(0.008, 0.07);
+    }
+    return peak;
+  };
+  syllables(2);
+  const early = syllables(2);
+  syllables(20);
+  const late = syllables(2);
+  voice.analyzer.stop();
+  assert.ok(early > 0.04, `quiet voice should open the mouth, got ${early}`);
+  assert.ok(late > early * 0.9, `quiet voice faded from ${early} to ${late}`);
+
+  const vowel = await createLevelAnalyzer();
+  assert.ok(vowel.run(0.04, 2.5).last > 0.02, 'a held quiet vowel should keep the mouth open');
+  vowel.analyzer.stop();
+
+  const hum = await createLevelAnalyzer();
+  assert.equal(hum.run(0.035, 15).last, 0);
+  hum.analyzer.stop();
+});
