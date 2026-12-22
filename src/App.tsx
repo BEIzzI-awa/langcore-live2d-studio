@@ -2400,9 +2400,10 @@ export function App() {
   }, [isObsMode, showCameraError, trackerRef]);
 
   // The render loop only paces drawing. The camera needs the cap too, or it stays at its own rate.
+  // Runs on every config update, so picking the same cap again retries a change the camera refused.
   useEffect(() => {
     void trackerRef.current.setCaptureFpsLimit(trackingConfig.webcamFpsLimit);
-  }, [trackingConfig.webcamFpsLimit, trackerRef]);
+  }, [trackingConfig, trackerRef]);
 
   const startWebcam = useCallback(async () => {
     const video = miniStageOpenRef.current
