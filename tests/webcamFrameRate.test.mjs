@@ -267,5 +267,9 @@ test('studio and desktop pet hand the FPS cap to the camera, not only to the ren
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   const pet = readFileSync(new URL('../src/PetApp.tsx', import.meta.url), 'utf8');
   assert.match(app, /trackerRef\.current\.setCaptureFpsLimit\(limit === 0 && isPhone \? 30 : limit\)/);
+  assert.match(app, /if \(patch\.webcamFpsLimit !== undefined\)\s*\{\s*syncCaptureFpsLimit\(next\.webcamFpsLimit\);/);
+  assert.match(app, /\}, \[trackingConfig\.webcamFpsLimit, syncCaptureFpsLimit\]\);/);
+  assert.doesNotMatch(app, /\}, \[trackingConfig, trackerRef\]\);/);
   assert.match(pet, /trackerRef\.current\.setCaptureFpsLimit\(trackingConfigRef\.current\.webcamFpsLimit\)/);
+  assert.match(pet, /!captureFpsSyncedRef\.current \|\|\s*trackingConfigRef\.current\.webcamFpsLimit !== prevLimit/);
 });
