@@ -28,7 +28,7 @@ export function WebcamFpsCapControl({
         style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
       >
         {t.webcamFps}
-        {cameraFps ? (
+        {cameraFps !== undefined ? (
           <span className="block text-[10px] font-normal opacity-80" data-webcam-camera-fps="">
             {`${t.cameraFpsActual} ${cameraFps} FPS`}
           </span>
