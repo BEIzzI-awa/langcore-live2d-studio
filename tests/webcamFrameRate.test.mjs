@@ -266,6 +266,6 @@ test('WebcamFaceTracker falls back to currentTime dedupe when requestVideoFrameC
 test('studio and desktop pet hand the FPS cap to the camera, not only to the render loop', () => {
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   const pet = readFileSync(new URL('../src/PetApp.tsx', import.meta.url), 'utf8');
-  assert.match(app, /trackerRef\.current\.setCaptureFpsLimit\(trackingConfig\.webcamFpsLimit\)/);
+  assert.match(app, /trackerRef\.current\.setCaptureFpsLimit\(limit === 0 && isPhone \? 30 : limit\)/);
   assert.match(pet, /trackerRef\.current\.setCaptureFpsLimit\(trackingConfigRef\.current\.webcamFpsLimit\)/);
 });

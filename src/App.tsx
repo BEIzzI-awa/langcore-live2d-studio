@@ -2400,9 +2400,13 @@ export function App() {
   }, [isObsMode, showCameraError, trackerRef]);
 
   // The render loop only paces drawing. The camera needs the cap too, or it stays at its own rate.
+  // On phones, Unlimited keeps the camera at 30: detection is their heaviest load, and the tracker
+  // fills in the motion between camera frames. Choosing 60 still asks for 60.
   // Runs on every config update, so picking the same cap again retries a change the camera refused.
   useEffect(() => {
-    void trackerRef.current.setCaptureFpsLimit(trackingConfig.webcamFpsLimit);
+    const limit = trackingConfig.webcamFpsLimit;
+    const isPhone = window.matchMedia('(pointer: coarse)').matches;
+    void trackerRef.current.setCaptureFpsLimit(limit === 0 && isPhone ? 30 : limit);
   }, [trackingConfig, trackerRef]);
 
   const startWebcam = useCallback(async () => {
