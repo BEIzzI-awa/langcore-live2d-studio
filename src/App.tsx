@@ -2399,6 +2399,11 @@ export function App() {
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, [isObsMode, showCameraError, trackerRef]);
 
+  // The render loop only paces drawing. The camera needs the cap too, or it stays at its own rate.
+  useEffect(() => {
+    void trackerRef.current.setCaptureFpsLimit(trackingConfig.webcamFpsLimit);
+  }, [trackingConfig.webcamFpsLimit, trackerRef]);
+
   const startWebcam = useCallback(async () => {
     const video = miniStageOpenRef.current
       ? (pipVideoRef.current ?? videoRef.current)

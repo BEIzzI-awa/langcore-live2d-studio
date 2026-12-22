@@ -637,6 +637,7 @@ export function PetApp() {
           trackingConfigRef.current,
           state.trackingConfig
         );
+        void trackerRef.current.setCaptureFpsLimit(trackingConfigRef.current.webcamFpsLimit);
       }
       if (state.physicsConfig) {
         physicsConfigRef.current = state.physicsConfig;
